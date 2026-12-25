@@ -1,6 +1,6 @@
 # 09 — Current Status and How to Play the Prototype
 
-Last updated: 2026-12-25. Milestone 1 (playable rules prototype) is in place.
+Last updated: 2026-12-25. Milestone 1 (playable rules prototype) is in place. Milestone 2 has started: the board, pawns and dice are now Blender models.
 
 ## How to play in Unity
 1. Open the project `Game/Project25` in Unity 6000.7.1f1.
@@ -31,8 +31,15 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 - `Scripts/Presentation/Greybox` — the prototype's board, pawns, HUD and menus, all built from code with primitive shapes.
 - `Scripts/Editor` — the menu items above.
 
+## Art pipeline (Milestone 2)
+- `Art/Blender/scripts/build_classic_kit.py` builds the kit of parts (tile, ring, pawn, four emblems, die, home pad, gate, path segment, slab) and exports `Assets/_Project/Resources/Classic/ClassicKit.fbx`. Run it from Blender's Python console; the command is at the top of the script.
+- The models carry no layout and no colour. `ClassicBoardLayout` places them along the route and `BoardTheme` paints them, so a new route or a new theme needs no new models.
+- Spaces sit on springs (`TileView`): they dip when a pawn lands or passes and rest lower while occupied.
+- The dice (`DieView`) tumble and land on the number the rules engine already chose. A second, dark die near the gate is the checkpoint's.
+- If the FBX is missing, the game falls back to primitive shapes and still runs.
+
 ## What the prototype deliberately is not
-- No final art, sound, 3D die, tutorial, saving, or online play.
+- No environment art, sound, tutorial, saving, or online play yet.
 - The interface is throwaway and will be replaced by the real UI kit in Milestone 2.
 - Player four is purple rather than yellow so it stays readable on the gold half of the board.
 

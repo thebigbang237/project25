@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Game.App;
 using Game.Core;
+using Game.Presentation.Board;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -27,24 +28,12 @@ namespace Game.Presentation.Greybox
         public const string ScriptedRollsPrefKey = "greybox.script";
         private int[] _scriptedRolls;
         private const string RuntimeLogPath = "Logs/dev-runtime.txt";
-        private const float PawnHeight = 0.3f;
-        private const float StackStep = 0.32f;
-        private const float BaseY = 0.08f + PawnHeight * 0.5f;
+        private const float TileTop = ClassicKit.TileHeight;
+        private const float PadTop = ClassicKit.PadHeight;
 
-        private static readonly Color[] PlayerColors =
-        {
-            new Color(0.86f, 0.20f, 0.18f), new Color(0.16f, 0.45f, 0.90f), new Color(0.15f, 0.68f, 0.33f), new Color(0.62f, 0.32f, 0.85f),
-        };
-        private static readonly string[] PlayerNames = { "Red", "Blue", "Green", "Purple" };
-        // A different shape per player so identity never depends on colour alone.
-        private static readonly PrimitiveType[] PawnShapes = { PrimitiveType.Cylinder, PrimitiveType.Cube, PrimitiveType.Sphere, PrimitiveType.Capsule };
-        private static readonly Vector3[] PawnScales =
-        {
-            new Vector3(0.5f, 0.15f, 0.5f), new Vector3(0.42f, 0.3f, 0.42f), new Vector3(0.5f, 0.3f, 0.5f), new Vector3(0.45f, 0.15f, 0.45f),
-        };
-        private static readonly Color Navy = new Color(0.10f, 0.13f, 0.27f);
-        private static readonly Color Gold = new Color(0.93f, 0.70f, 0.16f);
-        private static readonly Color Cream = new Color(0.96f, 0.93f, 0.84f);
+        private static readonly BoardTheme Theme = BoardTheme.Classic();
+        private static readonly Color[] PlayerColors = Theme.Players;
+        private static readonly string[] PlayerNames = Theme.PlayerNames;
 
         private enum TapKind { Pawn, Space, Home }
 
@@ -68,12 +57,16 @@ namespace Game.Presentation.Greybox
         private LocalMatch _match;
         private GameObject[,] _pawns;
 
+        private ClassicKit _kit;
+        private TileView[] _tiles;
+        private DieView _die;
+        private DieView _checkpointDie;
+
         // HUD
         private Image _bannerBack;
         private Text _banner;
         private Text _logText;
         private Text _status;
-        private Text _dieValue;
         private Text _dieCaption;
         private Button _rollButton;
         private Text _rollLabel;
@@ -113,8 +106,10 @@ namespace Game.Presentation.Greybox
                 _camera = new GameObject("Greybox Camera").AddComponent<Camera>();
             }
             _camera.clearFlags = CameraClearFlags.SolidColor;
-            _camera.backgroundColor = new Color(0.05f, 0.06f, 0.10f);
+            _camera.backgroundColor = Theme.Background;
             FitCamera();
+            SetupLighting();
+            _kit = ClassicKit.Load();
 
             BuildBoard();
             BuildHud();
@@ -208,67 +203,113 @@ namespace Game.Presentation.Greybox
 
         // ------------------------------------------------------------------ board
 
+        private void SetupLighting()
+        {
+            // Warm key light with a cool ambient fill, as the visual direction asks.
+            var existing = GameObject.Find("Directional Light");
+            Light key = existing != null ? existing.GetComponent<Light>() : null;
+            if (key == null)
+            {
+                key = new GameObject("Key Light").AddComponent<Light>();
+                key.type = LightType.Directional;
+            }
+            key.transform.rotation = Quaternion.Euler(52f, -32f, 0f);
+            key.color = Theme.KeyLight;
+            key.intensity = 1.35f;
+            key.shadows = LightShadows.Soft;
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = Theme.Ambient;
+        }
+
         private void BuildBoard()
         {
             var root = new GameObject("Board").transform;
             float u = ClassicBoardLayout.Unit;
+            var centre = ClassicBoardLayout.Center;
 
-            Block(root, "Ground Lower", new Vector3(2f * u, -0.05f, 0.1f * u), new Vector3(5.8f * u, 0.1f, 5.1f * u), Navy);
-            Block(root, "Ground Upper", new Vector3(2f * u, -0.05f, 6.1f * u), new Vector3(5.8f * u, 0.1f, 6.9f * u), Gold);
+            Place(_kit.Spawn(ClassicKit.Slab, root, Theme.Slab, 0.35f), new Vector3(centre.x, 0f, centre.z));
+            Place(_kit.Spawn(ClassicKit.SlabRim, root, Theme.Rim, 0.6f), new Vector3(centre.x, 0f, centre.z));
 
             for (int space = 1; space < ClassicBoardLayout.SpaceCount; space++)
             {
                 var a = ClassicBoardLayout.SpacePosition(space);
                 var b = ClassicBoardLayout.SpacePosition(space + 1);
-                var line = Block(root, "Path " + space, (a + b) * 0.5f + Vector3.up * 0.01f, new Vector3(0.07f, 0.02f, Vector3.Distance(a, b)), Color.white);
-                line.transform.rotation = Quaternion.LookRotation(b - a);
+                var segment = _kit.Spawn(ClassicKit.PathSegment, root, Theme.Path, 0.6f);
+                segment.name = "Path " + space;
+                segment.transform.position = (a + b) * 0.5f;
+                segment.transform.rotation = Quaternion.LookRotation(b - a);
+                segment.transform.localScale = new Vector3(1f, 1f, Vector3.Distance(a, b));
             }
 
+            _tiles = new TileView[ClassicBoardLayout.SpaceCount + 1];
             for (int space = 1; space <= ClassicBoardLayout.SpaceCount; space++)
             {
-                bool lower = space <= 12;
                 bool checkpoint = space == ClassicBoardLayout.SpaceCount;
-                var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                disc.name = "Space " + space;
-                disc.transform.SetParent(root, false);
-                disc.transform.position = ClassicBoardLayout.SpacePosition(space) + Vector3.up * 0.03f;
-                disc.transform.localScale = new Vector3(0.85f, 0.03f, 0.85f);
-                Paint(disc, checkpoint ? Color.white : (lower ? Cream : Navy));
-                _tapTargets[disc.GetComponent<Collider>()] = new TapTarget { Kind = TapKind.Space, Index = space };
-                WorldLabel(root, space.ToString(), ClassicBoardLayout.SpacePosition(space) + Vector3.up * 0.07f, 0.06f,
-                    checkpoint || lower ? Color.black : Color.white);
+                var position = ClassicBoardLayout.SpacePosition(space);
+
+                var ring = _kit.Spawn(ClassicKit.TileRing, root, Theme.TileRing, 0.6f);
+                ring.name = "Ring " + space;
+                ring.transform.position = position;
+                if (checkpoint) ring.transform.localScale = new Vector3(1.18f, 1f, 1.18f);
+
+                // "Space n" stays put and takes the taps; "Top" is the part that rides the spring.
+                var holder = new GameObject("Space " + space);
+                holder.transform.SetParent(root, false);
+                holder.transform.position = position;
+                var top = new GameObject("Top").transform;
+                top.SetParent(holder.transform, false);
+                _kit.Spawn(ClassicKit.Tile, top, checkpoint ? Theme.CheckpointTile : Theme.Tile, 0.4f);
+                WorldLabel(top, space.ToString(), position + Vector3.up * (TileTop + 0.006f), 0.06f, Theme.Ink);
+
+                var collider = holder.AddComponent<BoxCollider>();
+                collider.center = new Vector3(0f, TileTop * 0.5f, 0f);
+                collider.size = new Vector3(0.9f, TileTop, 0.9f);
+                _tapTargets[collider] = new TapTarget { Kind = TapKind.Space, Index = space };
+
+                var tile = holder.AddComponent<TileView>();
+                tile.Setup(space, top);
+                _tiles[space] = tile;
             }
 
             for (int player = 0; player < 4; player++)
             {
-                var home = Block(root, "Home " + (player + 1), ClassicBoardLayout.HomeCenter(player) + Vector3.up * 0.02f, new Vector3(1.1f * u, 0.04f, 1.1f * u), PlayerColors[player] * 0.55f, true);
-                _tapTargets[home.GetComponent<Collider>()] = new TapTarget { Kind = TapKind.Home, Player = player };
-                WorldLabel(root, "P" + (player + 1), ClassicBoardLayout.HomeCenter(player) + new Vector3(0f, 0.05f, -0.72f * u), 0.035f, Color.white);
+                var home = _kit.Spawn(ClassicKit.HomePad, root, PlayerColors[player] * 0.6f, 0.3f);
+                home.name = "Home " + (player + 1);
+                home.transform.position = ClassicBoardLayout.HomeCenter(player);
+                _tapTargets[ClassicKit.AddCollider(home)] = new TapTarget { Kind = TapKind.Home, Player = player };
+                WorldLabel(root, "P" + (player + 1), ClassicBoardLayout.HomeCenter(player) + new Vector3(0f, 0.01f, -0.8f * u), 0.035f, Color.white);
 
-                Block(root, "Finished " + (player + 1), ClassicBoardLayout.FinishedSlot(player, 0) + new Vector3(0.22f * u, 0.02f, -0.22f * u), new Vector3(1.1f * u, 0.04f, 1.1f * u), PlayerColors[player] * 0.35f);
+                var finished = _kit.Spawn(ClassicKit.HomePad, root, PlayerColors[player] * 0.4f, 0.3f);
+                finished.name = "Finished " + (player + 1);
+                finished.transform.position = ClassicBoardLayout.FinishedSlot(player, 0) + new Vector3(0.22f * u, 0f, -0.22f * u);
             }
 
-            Block(root, "Checkpoint Gate", ClassicBoardLayout.GatePosition + Vector3.up * 0.25f, new Vector3(2.6f * u, 0.5f, 0.35f * u), new Color(0.15f, 0.15f, 0.18f));
-            WorldLabel(root, "CHECKPOINT", ClassicBoardLayout.GatePosition + new Vector3(0f, 0.52f, 0f), 0.03f, Color.white);
+            Place(_kit.Spawn(ClassicKit.Gate, root, Theme.Gate, 0.6f), ClassicBoardLayout.GatePosition);
+
+            _die = BuildDie(root, "Die", new Vector3(4.15f * u, 0f, 0.05f * u), Theme.DieBody, Theme.DiePips);
+            _checkpointDie = BuildDie(root, "Checkpoint Die", new Vector3(3.45f * u, 0f, 6.4f * u), Theme.CheckpointDieBody, Theme.CheckpointDiePips);
         }
 
-        private static GameObject Block(Transform parent, string name, Vector3 position, Vector3 scale, Color color, bool keepCollider = false)
+        private static void Place(GameObject part, Vector3 position)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.position = position;
-            go.transform.localScale = scale;
-            Paint(go, color);
-            if (!keepCollider) Destroy(go.GetComponent<Collider>());
-            return go;
+            part.transform.position = position;
         }
 
-        private static void Paint(GameObject go, Color color)
+        private DieView BuildDie(Transform parent, string name, Vector3 ground, Color body, Color pips)
         {
-            color.a = 1f;
-            go.GetComponent<Renderer>().material.color = color;
+            var die = new GameObject(name);
+            die.transform.SetParent(parent, false);
+            die.transform.position = ground + Vector3.up * (ClassicKit.DieSize * 0.5f);
+            _kit.Spawn(ClassicKit.DieBody, die.transform, body, 0.75f);
+            var pipsObject = _kit.Spawn(ClassicKit.DiePips, die.transform, pips, 0.5f);
+            var view = die.AddComponent<DieView>();
+            view.Setup(pipsObject.GetComponentInChildren<MeshFilter>());
+            view.ShowInstant(6);
+            return view;
         }
+
+
 
         private void WorldLabel(Transform parent, string text, Vector3 position, float characterSize, Color color)
         {
@@ -301,11 +342,7 @@ namespace Game.Presentation.Greybox
 
             _status = _ui.Label("Status", root, GreyboxUi.BottomLeft, new Vector2(20f, 20f), new Vector2(430f, 220f), 26, TextAnchor.LowerLeft, Color.white);
 
-            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 250f), new Vector2(400f, 40f), 28, TextAnchor.MiddleCenter, Color.white);
-            var dieBack = _ui.Box("Die", root, GreyboxUi.Bottom, new Vector2(0f, 130f), new Vector2(120f, 120f), Color.white);
-            _dieValue = _ui.Label("Die Value", dieBack.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(120f, 120f), 84, TextAnchor.MiddleCenter, Color.black);
-            _dieValue.text = "-";
-
+            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 130f), new Vector2(400f, 40f), 28, TextAnchor.MiddleCenter, Color.white);
             _rollButton = _ui.MakeButton("Roll", root, GreyboxUi.Bottom, new Vector2(0f, 20f), new Vector2(360f, 100f), "ROLL", 46, new Color(0.15f, 0.6f, 0.3f), () => _rollTapped = true, out _rollLabel);
 
             _ui.MakeButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-20f, 20f), new Vector2(180f, 80f), "Speed x1", 28, new Color(0.25f, 0.25f, 0.3f), ToggleSpeed, out _speedLabel);
@@ -460,8 +497,8 @@ namespace Game.Presentation.Greybox
             _match = new LocalMatch(config, seats, dice);
 
             BuildPawns();
-            _dieValue.text = "-";
             _dieCaption.text = "";
+            UpdateTileOccupancy();
             RefreshStatus();
             StartCoroutine(RunMatch());
         }
@@ -480,16 +517,17 @@ namespace Game.Presentation.Greybox
             {
                 for (int i = 0; i < s.PawnsPerPlayer; i++)
                 {
-                    var go = GameObject.CreatePrimitive(PawnShapes[p]);
+                    var go = _kit.Spawn(ClassicKit.Pawn, _pawnRoot, PlayerColors[p], 0.8f);
                     go.name = PlayerNames[p] + " pawn " + (i + 1);
-                    go.transform.SetParent(_pawnRoot, false);
-                    go.transform.localScale = PawnScales[p];
-                    Paint(go, PlayerColors[p]);
+                    // A different emblem per player so identity never depends on colour alone.
+                    var emblem = _kit.Spawn(ClassicKit.EmblemPrefix + p, go.transform, Theme.Emblem, 0.5f);
+                    emblem.transform.localPosition = new Vector3(0f, ClassicKit.PawnHeight - 0.004f, 0f);
+
                     go.transform.position = PawnTarget(s, p, i);
-                    var collider = go.GetComponent<Collider>();
+                    var collider = ClassicKit.AddCollider(go);
                     _tapTargets[collider] = new TapTarget { Kind = TapKind.Pawn, Player = p, Index = i };
                     _pawnColliders.Add(collider);
-                    _baseScales[go.transform] = PawnScales[p];
+                    _baseScales[go.transform] = Vector3.one;
                     _pawns[p, i] = go;
                 }
             }
@@ -592,26 +630,24 @@ namespace Game.Presentation.Greybox
         {
             var result = _match.Roll();
             int value = 0;
+            bool checkpoint = false;
             for (int i = 0; i < result.Events.Count; i++)
             {
                 var type = result.Events[i].Type;
                 if (type == GameEventType.DieRolled || type == GameEventType.CheckpointRolled || type == GameEventType.DuelRolled)
                 {
                     value = result.Events[i].Value;
+                    checkpoint = type == GameEventType.CheckpointRolled;
                     break;
                 }
             }
 
-            _dieCaption.text = caption;
-            _dieValue.color = color;
-            for (int i = 0; i < 6; i++)
-            {
-                // Cosmetic flicker only; the result above is already decided by the match.
-                _dieValue.text = UnityEngine.Random.Range(1, 7).ToString();
-                yield return Wait(0.05f);
-            }
-            _dieValue.text = value.ToString();
-            yield return Wait(0.3f);
+            // The number is already decided by the match; the die only shows it.
+            _dieCaption.color = Color.white;
+            _dieCaption.text = caption + "...";
+            if (value > 0) yield return (checkpoint ? _checkpointDie : _die).Roll(value);
+            _dieCaption.text = caption + " " + value;
+            yield return Wait(0.25f);
             yield return Play(result);
         }
 
@@ -688,6 +724,7 @@ namespace Game.Presentation.Greybox
             }
 
             yield return SyncPawns(0.25f);
+            UpdateTileOccupancy();
             RefreshStatus();
         }
 
@@ -724,13 +761,13 @@ namespace Game.Presentation.Greybox
                         var other = s.GetPawn(player, i);
                         if (other.Status == PawnStatus.OnRoute && other.Space == p.Space) below++;
                     }
-                    return ClassicBoardLayout.SpacePosition(p.Space) + Vector3.up * (BaseY + below * StackStep);
+                    return ClassicBoardLayout.SpacePosition(p.Space) + Vector3.up * (TileTop + below * ClassicKit.PawnHeight);
                 case PawnStatus.AtCheckpoint:
-                    return ClassicBoardLayout.SpacePosition(p.Space) + Vector3.up * BaseY;
+                    return ClassicBoardLayout.SpacePosition(p.Space) + Vector3.up * TileTop;
                 case PawnStatus.Completed:
-                    return ClassicBoardLayout.FinishedSlot(player, pawn) + Vector3.up * BaseY;
+                    return ClassicBoardLayout.FinishedSlot(player, pawn) + Vector3.up * PadTop;
                 default:
-                    return ClassicBoardLayout.HomeSlot(player, pawn) + Vector3.up * BaseY;
+                    return ClassicBoardLayout.HomeSlot(player, pawn) + Vector3.up * PadTop;
             }
         }
 
@@ -755,8 +792,22 @@ namespace Game.Presentation.Greybox
             var s = _match.State;
             for (int space = Mathf.Max(from, 0) + 1; space <= to; space++)
             {
-                var target = ClassicBoardLayout.SpacePosition(space) + Vector3.up * (BaseY + OthersOnSpace(s, space, player, pawn) * StackStep);
-                yield return MoveTo(t, target, 0.11f, 0.3f);
+                var target = ClassicBoardLayout.SpacePosition(space) + Vector3.up * (TileTop + OthersOnSpace(s, space, player, pawn) * ClassicKit.PawnHeight);
+                yield return MoveTo(t, target, 0.13f, 0.35f);
+                // Touch-down: the space gives under the pawn, harder where the pawn stops.
+                _tiles[space].Bump(space == to ? 1.4f : 0.8f);
+            }
+        }
+
+        private void UpdateTileOccupancy()
+        {
+            if (_match == null || _tiles == null) return;
+            var s = _match.State;
+            for (int space = 1; space < _tiles.Length; space++)
+            {
+                bool occupied = false;
+                for (int p = 0; p < s.PlayerCount && !occupied; p++) occupied = s.CountAt(p, space) > 0;
+                _tiles[space].SetOccupied(occupied);
             }
         }
 
@@ -827,20 +878,18 @@ namespace Game.Presentation.Greybox
                 var pawn = _pawns[player, action.Pawn].transform;
                 if (!_pulsing.Contains(pawn)) _pulsing.Add(pawn);
 
-                if (action.To > 0) AddMarker(ClassicBoardLayout.SpacePosition(action.To) + Vector3.up * 0.015f);
+                if (action.To > 0) AddMarker(ClassicBoardLayout.SpacePosition(action.To));
                 // Pawns leaving home (or waiting at the gate) also light up their home pad.
-                if (action.From == 0) AddMarker(ClassicBoardLayout.HomeCenter(player) + Vector3.up * 0.05f);
+                if (action.From == 0) AddMarker(ClassicBoardLayout.HomeCenter(player) + Vector3.up * (PadTop - 0.04f));
             }
         }
 
         private void AddMarker(Vector3 position)
         {
-            var marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            var marker = _kit.Spawn(ClassicKit.TileRing, null, Theme.Highlight, 0.2f);
             marker.name = "Destination marker";
-            Destroy(marker.GetComponent<Collider>());
             marker.transform.position = position;
-            marker.transform.localScale = new Vector3(1.12f, 0.012f, 1.12f);
-            Paint(marker, new Color(0.3f, 1f, 0.4f));
+            marker.transform.localScale = new Vector3(1.28f, 1.3f, 1.28f);
             _markers.Add(marker);
         }
 
