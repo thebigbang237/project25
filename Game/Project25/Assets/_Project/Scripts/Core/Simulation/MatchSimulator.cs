@@ -80,6 +80,15 @@ namespace Game.Core.Simulation
 
         public static MatchResult Play(RulesetConfig config, int playerCount, ulong seed, IActionPolicy policy, int rollLimit = DefaultRollLimit)
         {
+            var policies = new IActionPolicy[playerCount];
+            for (int i = 0; i < playerCount; i++) policies[i] = policy;
+            return Play(config, seed, policies, rollLimit);
+        }
+
+        /// <summary>One policy per seat, so different kinds of player can be matched against each other.</summary>
+        public static MatchResult Play(RulesetConfig config, ulong seed, IActionPolicy[] policies, int rollLimit = DefaultRollLimit)
+        {
+            int playerCount = policies.Length;
             var random = new SeededRandom(seed);
             var state = GameState.CreateNew(config, playerCount);
             var result = new MatchResult();
@@ -96,7 +105,7 @@ namespace Game.Core.Simulation
                 if (state.Phase == TurnPhase.AwaitingAction)
                 {
                     var legal = LegalActionGenerator.Generate(state, config);
-                    step = RulesEngine.ApplyAction(state, config, policy.Choose(state, config, legal, random));
+                    step = RulesEngine.ApplyAction(state, config, policies[state.ActivePlayer].Choose(state, config, legal, random));
                 }
                 else
                 {

@@ -33,6 +33,20 @@ namespace Game.EditorTools
                 }
             }
 
+            sb.AppendLine("Bot ladder, 2 players, " + (LadderMatches * 2) + " matches per pairing (each side starts half of them)");
+            sb.AppendLine(Ladder(config, "Hard vs Normal", new TacticalPolicy(), new GreedyPolicy()));
+            sb.AppendLine(Ladder(config, "Normal vs Easy", new GreedyPolicy(), new CasualPolicy()));
+            sb.AppendLine(Ladder(config, "Hard vs Easy", new TacticalPolicy(), new CasualPolicy()));
+            sb.AppendLine(Ladder(config, "Easy vs Random", new CasualPolicy(), new RandomPolicy()));
+            sb.AppendLine();
+            sb.AppendLine("What each part of the Hard bot is worth, against Normal");
+            sb.AppendLine(Ladder(config, "without the capture-risk estimate", new TacticalPolicy { RiskWeight = 0.0 }, new GreedyPolicy()));
+            sb.AppendLine(Ladder(config, "without the tower-blocking bonus", new TacticalPolicy { BlockWeight = 0.0 }, new GreedyPolicy()));
+            sb.AppendLine(Ladder(config, "without the deploy bonus", new TacticalPolicy { DeployBonus = 0.0 }, new GreedyPolicy()));
+            sb.AppendLine();
+            sb.AppendLine("One Hard bot among three Normal bots, 4 players, seat rotated: Hard wins "
+                + OneAmongThree(config, new TacticalPolicy(), new GreedyPolicy()) + " (25.0% would be no advantage)");
+
             Directory.CreateDirectory("Logs");
             File.WriteAllText(FilePath, sb.ToString());
             Debug.Log("[Simulation] Report written to " + FilePath);
@@ -74,6 +88,38 @@ namespace Game.EditorTools
             for (int p = 0; p < players; p++) seat.Append(" P" + (p + 1) + "=" + (100.0 * wins[p] / done).ToString("0.0") + "%");
             sb.AppendLine(seat.ToString());
             return sb.ToString();
+        }
+
+        private const int LadderMatches = 2000;
+
+        private static string Ladder(RulesetConfig config, string name, IActionPolicy a, IActionPolicy b)
+        {
+            int winsA = 0, done = 0;
+            for (int i = 0; i < LadderMatches; i++)
+            {
+                ulong seed = (ulong)(50000 + i);
+                var first = MatchSimulator.Play(config, seed, new[] { a, b }, RollLimit);
+                if (!first.Stalled) { done++; if (first.Winner == 0) winsA++; }
+                var second = MatchSimulator.Play(config, seed, new[] { b, a }, RollLimit);
+                if (!second.Stalled) { done++; if (second.Winner == 1) winsA++; }
+            }
+            return "  " + name + ": first-named wins " + (100.0 * winsA / Math.Max(1, done)).ToString("0.0") + "% of " + done;
+        }
+
+        private static string OneAmongThree(RulesetConfig config, IActionPolicy special, IActionPolicy others)
+        {
+            int wins = 0, done = 0;
+            for (int i = 0; i < 2000; i++)
+            {
+                int seat = i % 4;
+                var policies = new[] { others, others, others, others };
+                policies[seat] = special;
+                var r = MatchSimulator.Play(config, (ulong)(90000 + i), policies, RollLimit);
+                if (r.Stalled) continue;
+                done++;
+                if (r.Winner == seat) wins++;
+            }
+            return (100.0 * wins / Math.Max(1, done)).ToString("0.0") + "% of " + done;
         }
 
         private static string Avg(long total, int matches)

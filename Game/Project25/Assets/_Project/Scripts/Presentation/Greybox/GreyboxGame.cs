@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Game.App;
 using Game.Core;
+using Game.Presentation.Audio;
 using Game.Presentation.Board;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -98,17 +99,32 @@ namespace Game.Presentation.Greybox
         private Text _languageLabel;
         private Text _playersLabel;
         private Text _pawnsLabel;
+        private Text _botsLabel;
         private Text _startLabel;
         private Text _help;
         private readonly Text[] _seatLabels = new Text[4];
         private readonly Button[] _seatButtons = new Button[4];
         private int _menuPlayers = 4;
         private int _menuPawns = 4;
+        private BotLevel _menuBots = BotLevel.Normal;
         private readonly SeatKind[] _menuSeats = { SeatKind.Human, SeatKind.Bot, SeatKind.Bot, SeatKind.Bot };
 
         private GameObject _gameOverPanel;
         private Text _gameOverText;
         private Text _newGameLabel;
+
+        // Settings / pause
+        private AudioDirector _audio;
+        private GameObject _settingsPanel;
+        private Text _settingsTitle;
+        private Text _musicLabel;
+        private Text _soundLabel;
+        private Text _motionLabel;
+        private Text _settingsLanguageLabel;
+        private Text _closeLabel;
+        private Text _quitLabel;
+        private Button _quitButton;
+        private bool _pausedMatch;
 
         private bool _hasChoice;
         private GameAction _choice;
@@ -178,6 +194,12 @@ namespace Game.Presentation.Greybox
             if (_director == null) _director = _camera.gameObject.AddComponent<CameraDirector>();
             _director.Setup(ClassicBoardLayout.Center, ClassicBoardLayout.Width, ClassicBoardLayout.Depth);
 
+            GameSettings.Load();
+            _menuBots = (BotLevel)Mathf.Clamp(GameSettings.BotLevel, 0, 2);
+            _director.ReducedMotion = GameSettings.ReducedMotion;
+            _audio = gameObject.AddComponent<AudioDirector>();
+            _audio.Build();
+
             SetupLighting();
             _kit = ClassicKit.Load();
             BuildBoard();
@@ -187,6 +209,8 @@ namespace Game.Presentation.Greybox
             BuildDuelPanel();
             BuildMenu();
             BuildGameOver();
+            BuildSettings();
+            _ui.Clicked = () => _audio.Play(Sfx.Tap);
             RefreshTexts();
             ShowMenu();
 
@@ -203,12 +227,21 @@ namespace Game.Presentation.Greybox
         // Editor-only: lets a play session be started in a known situation and checked afterwards.
         private void StartEditorPlayTest()
         {
+            bool automated = PlayerPrefs.GetInt(AutoBotsPrefKey, 0) == 1 || PlayerPrefs.GetString(ScenarioPrefKey, "") != "";
+            if (automated)
+            {
+                _audio.Muted = true;
+                _audio.ApplySettings();
+            }
+            DumpAudioStats();
+
             if (PlayerPrefs.GetInt(AutoBotsPrefKey, 0) == 1)
             {
                 PlayerPrefs.DeleteKey(AutoBotsPrefKey);
                 _menuPlayers = 4;
                 _menuPawns = 4;
                 for (int i = 0; i < _menuSeats.Length; i++) _menuSeats[i] = SeatKind.Bot;
+                _menuBots = BotLevel.Hard; // exercises the newest bot code; not saved
                 StartMatch();
                 Time.timeScale = 8f;
             }
@@ -234,7 +267,7 @@ namespace Game.Presentation.Greybox
                 _devShots = true;
                 _tutorialAuto = true;
                 System.IO.Directory.CreateDirectory("Logs/shots");
-                StartTutorial();
+                StartCoroutine(SettingsThenTutorial());
             }
             else if (PlayerPrefs.HasKey(ScriptedRollsPrefKey))
             {
@@ -246,6 +279,78 @@ namespace Game.Presentation.Greybox
                 _menuSeats[0] = SeatKind.Human;
                 _menuSeats[1] = SeatKind.Bot;
                 StartMatch();
+            }
+        }
+
+        // Opens the pause screen, flips every switch and puts it back, then runs the tutorial.
+        private IEnumerator SettingsThenTutorial()
+        {
+            yield return Shot("m1-menu");
+            _menuPanel.SetActive(false);
+            OpenSettings(true);
+            yield return Shot("s1-pause");
+            for (int i = 0; i < 3; i++) { ChangeSetting(i); ChangeSetting(i); }
+            ToggleLanguage();
+            ToggleLanguage();
+            CloseSettings();
+            DevLog("SETTINGS CHECK timeScale=" + Time.timeScale + " panel=" + _settingsPanel.activeSelf);
+            StartTutorial();
+        }
+
+        /// <summary>Writes each generated sound's length and level to Logs/dev-audio.txt, and the sounds themselves to Logs/audio once.</summary>
+        private void DumpAudioStats()
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                bool writeFiles = !System.IO.Directory.Exists("Logs/audio");
+                if (writeFiles) System.IO.Directory.CreateDirectory("Logs/audio");
+                var all = new List<AudioClip>(_audio.Clips.Values) { _audio.Ambient };
+                foreach (var clip in all)
+                {
+                    var data = new float[clip.samples];
+                    clip.GetData(data, 0);
+                    float peak = 0f, sum = 0f, mean = 0f;
+                    bool bad = false;
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        if (float.IsNaN(data[i]) || float.IsInfinity(data[i])) bad = true;
+                        peak = Mathf.Max(peak, Mathf.Abs(data[i]));
+                        sum += data[i] * data[i];
+                        mean += data[i];
+                    }
+                    sb.AppendLine(clip.name + " seconds=" + clip.length.ToString("0.00") + " peak=" + peak.ToString("0.00")
+                        + " rms=" + Mathf.Sqrt(sum / data.Length).ToString("0.000") + " dc=" + (mean / data.Length).ToString("0.0000")
+                        + " seam=" + Mathf.Abs(data[0] - data[data.Length - 1]).ToString("0.000") + (bad ? " INVALID" : ""));
+                    if (writeFiles) WriteWav("Logs/audio/" + clip.name + ".wav", data, clip.frequency);
+                }
+                System.IO.File.WriteAllText("Logs/dev-audio.txt", sb.ToString());
+            }
+            catch (Exception e)
+            {
+                DevLog("AUDIO DUMP FAILED " + e.Message);
+            }
+        }
+
+        private static void WriteWav(string path, float[] samples, int rate)
+        {
+            using (var stream = new System.IO.FileStream(path, System.IO.FileMode.Create))
+            using (var writer = new System.IO.BinaryWriter(stream))
+            {
+                int bytes = samples.Length * 2;
+                writer.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+                writer.Write(36 + bytes);
+                writer.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+                writer.Write(16);
+                writer.Write((short)1);
+                writer.Write((short)1);
+                writer.Write(rate);
+                writer.Write(rate * 2);
+                writer.Write((short)2);
+                writer.Write((short)16);
+                writer.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+                writer.Write(bytes);
+                for (int i = 0; i < samples.Length; i++) writer.Write((short)(Mathf.Clamp(samples[i], -1f, 1f) * 32767f));
             }
         }
 
@@ -469,7 +574,7 @@ namespace Game.Presentation.Greybox
             _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 262f), new Vector2(700f, 40f), 28, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f));
 
             _ui.CircleButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 110f, "x1", 32, ButtonColor, ToggleSpeed, out _speedLabel);
-            _ui.CircleButton("Menu", root, GreyboxUi.BottomLeft, new Vector2(24f, 24f), 110f, "II", 32, ButtonColor, ShowMenu, out _menuButtonLabel);
+            _ui.CircleButton("Menu", root, GreyboxUi.BottomLeft, new Vector2(24f, 24f), 110f, "II", 32, ButtonColor, () => OpenSettings(true), out _menuButtonLabel);
 
             // Tutorial instructions sit under the message bar, clear of the board and the duel panel.
             var lesson = _ui.Panel("Lesson", root, GreyboxUi.Top, new Vector2(0f, -232f), new Vector2(1020f, 200f), new Color(0.10f, 0.14f, 0.30f, 0.96f));
@@ -514,17 +619,18 @@ namespace Game.Presentation.Greybox
             title.text = "PROJECT 25";
             _subtitle = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 620f), new Vector2(1000f, 50f), 30, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
 
-            _ui.MakeButton("Language", t, GreyboxUi.Middle, new Vector2(0f, 500f), size, "", 36, ButtonColor, ToggleLanguage, out _languageLabel);
-            _ui.MakeButton("Players", t, GreyboxUi.Middle, new Vector2(0f, 385f), size, "", 38, ButtonColor, CyclePlayers, out _playersLabel);
+            _ui.MakeButton("Settings", t, GreyboxUi.Middle, new Vector2(0f, 520f), size, "", 36, ButtonColor, () => OpenSettings(false), out _languageLabel);
+            _ui.MakeButton("Players", t, GreyboxUi.Middle, new Vector2(0f, 412f), size, "", 38, ButtonColor, CyclePlayers, out _playersLabel);
             for (int i = 0; i < 4; i++)
             {
                 int seat = i;
-                _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 270f - i * 108f), size, "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
+                _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 304f - i * 108f), size, "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
             }
-            _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -170f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
-            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -330f), new Vector2(640f, 140f), "", 60, GoColor, StartFromMenu, out _startLabel);
-            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -470f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
-            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -740f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
+            _ui.MakeButton("Bots", t, GreyboxUi.Middle, new Vector2(0f, -128f), size, "", 34, ButtonColor, CycleBots, out _botsLabel);
+            _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -236f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
+            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -380f), new Vector2(640f, 140f), "", 60, GoColor, StartFromMenu, out _startLabel);
+            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -520f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
+            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -770f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
         }
 
         private void BuildGameOver()
@@ -540,9 +646,17 @@ namespace Game.Presentation.Greybox
         private void RefreshTexts()
         {
             _subtitle.text = Loc.T("subtitle");
-            _languageLabel.text = Loc.T("language", Loc.LanguageName);
+            _languageLabel.text = Loc.T("settings");
+            _settingsLanguageLabel.text = Loc.T("language", Loc.LanguageName);
+            _musicLabel.text = Loc.T("set_music", Loc.T(GameSettings.MusicOn ? "on" : "off"));
+            _soundLabel.text = Loc.T("set_sound", Loc.T(GameSettings.SoundOn ? "on" : "off"));
+            _motionLabel.text = Loc.T("set_motion", Loc.T(GameSettings.ReducedMotion ? "on" : "off"));
+            _settingsTitle.text = Loc.T(_pausedMatch ? "paused" : "settings");
+            _closeLabel.text = Loc.T(_pausedMatch ? "resume" : "close");
+            _quitLabel.text = Loc.T("quit_match");
             _playersLabel.text = Loc.T("players", _menuPlayers);
             _pawnsLabel.text = Loc.T(_menuPawns == 4 ? "pawns_classic" : "pawns_quick", _menuPawns);
+            _botsLabel.text = Loc.T("bots", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
             _startLabel.text = Loc.T("start");
             _howToLabel.text = Loc.T("how_to_play");
             _lessonSkipLabel.text = Loc.T("skip");
@@ -564,6 +678,62 @@ namespace Game.Presentation.Greybox
         private void ToggleLanguage()
         {
             Loc.ToggleLanguage();
+            GameSettings.Save();
+            RefreshTexts();
+        }
+
+        // ------------------------------------------------------------------ settings and pause
+
+        private void BuildSettings()
+        {
+            var panel = _ui.FullScreenPanel("Settings Panel", new Color(0.03f, 0.04f, 0.08f, 0.96f));
+            _settingsPanel = panel.gameObject;
+            var t = panel.transform;
+            var size = new Vector2(700f, 104f);
+
+            _settingsTitle = _ui.Label("Title", t, GreyboxUi.Middle, new Vector2(0f, 520f), new Vector2(1000f, 90f), 64, TextAnchor.MiddleCenter, Theme.Rim, true);
+            _ui.MakeButton("Music", t, GreyboxUi.Middle, new Vector2(0f, 350f), size, "", 38, ButtonColor, () => ChangeSetting(0), out _musicLabel);
+            _ui.MakeButton("Sound", t, GreyboxUi.Middle, new Vector2(0f, 230f), size, "", 38, ButtonColor, () => ChangeSetting(1), out _soundLabel);
+            _ui.MakeButton("Motion", t, GreyboxUi.Middle, new Vector2(0f, 110f), size, "", 38, ButtonColor, () => ChangeSetting(2), out _motionLabel);
+            _ui.MakeButton("Language", t, GreyboxUi.Middle, new Vector2(0f, -10f), size, "", 38, ButtonColor, ToggleLanguage, out _settingsLanguageLabel);
+            _ui.MakeButton("Close", t, GreyboxUi.Middle, new Vector2(0f, -220f), new Vector2(700f, 140f), "", 56, GoColor, CloseSettings, out _closeLabel);
+            _quitButton = _ui.MakeButton("Quit", t, GreyboxUi.Middle, new Vector2(0f, -400f), size, "", 34, new Color(0.45f, 0.16f, 0.16f), QuitMatch, out _quitLabel);
+            _settingsPanel.SetActive(false);
+        }
+
+        /// <summary>Opens settings. During a match this is also the pause screen: time stops until it is closed.</summary>
+        private void OpenSettings(bool duringMatch)
+        {
+            _pausedMatch = duringMatch;
+            if (duringMatch) Time.timeScale = 0f;
+            _quitButton.gameObject.SetActive(duringMatch);
+            _settingsPanel.transform.SetAsLastSibling();
+            _settingsPanel.SetActive(true);
+            RefreshTexts();
+        }
+
+        private void CloseSettings()
+        {
+            _settingsPanel.SetActive(false);
+            if (_pausedMatch) Time.timeScale = _fast ? 4f : 1f;
+            _pausedMatch = false;
+        }
+
+        private void QuitMatch()
+        {
+            _settingsPanel.SetActive(false);
+            _pausedMatch = false;
+            ShowMenu();
+        }
+
+        private void ChangeSetting(int which)
+        {
+            if (which == 0) GameSettings.MusicOn = !GameSettings.MusicOn;
+            if (which == 1) GameSettings.SoundOn = !GameSettings.SoundOn;
+            if (which == 2) GameSettings.ReducedMotion = !GameSettings.ReducedMotion;
+            GameSettings.Save();
+            _director.ReducedMotion = GameSettings.ReducedMotion;
+            _audio.ApplySettings();
             RefreshTexts();
         }
 
@@ -576,6 +746,14 @@ namespace Game.Presentation.Greybox
         private void ToggleSeat(int seat)
         {
             _menuSeats[seat] = _menuSeats[seat] == SeatKind.Human ? SeatKind.Bot : SeatKind.Human;
+            RefreshTexts();
+        }
+
+        private void CycleBots()
+        {
+            _menuBots = (BotLevel)(((int)_menuBots + 1) % 3);
+            GameSettings.BotLevel = (int)_menuBots;
+            GameSettings.Save();
             RefreshTexts();
         }
 
@@ -693,7 +871,8 @@ namespace Game.Presentation.Greybox
                 dice = _scriptedDice;
                 _scriptedRolls = null;
             }
-            _match = new LocalMatch(config, seats, dice, _scenarioState);
+            // The tutorial is scripted around the Normal bot, so it keeps it whatever the menu says.
+            _match = new LocalMatch(config, seats, dice, _scenarioState, _tutorial ? BotLevel.Normal : _menuBots);
             _scenarioState = null;
 
             BuildPawns();
@@ -850,9 +1029,20 @@ namespace Game.Presentation.Greybox
                 }
             }
 
+#if UNITY_EDITOR
+            if (_match.TotalMovementRolls % 50 == 0 && !checkpoint)
+            {
+                DevLog("PROGRESS rolls=" + _match.TotalMovementRolls + " at " + DateTime.Now.ToString("HH:mm:ss") + " timeScale=" + Time.timeScale);
+            }
+#endif
             // The number is already decided by the match; the die only shows it.
             _dieCaption.text = "";
-            if (value > 0) yield return (checkpoint ? _checkpointDie : _die).Roll(value);
+            if (value > 0)
+            {
+                _audio.Play(Sfx.DiceShake);
+                yield return (checkpoint ? _checkpointDie : _die).Roll(value, GameSettings.ReducedMotion ? 0.25f : 0.65f);
+                _audio.Play(Sfx.DiceLand);
+            }
             _dieCaption.text = Loc.T("rolled", who, value);
             yield return Wait(0.25f);
             yield return Play(result);
@@ -876,10 +1066,12 @@ namespace Game.Presentation.Greybox
                 {
                     case GameEventType.RollForfeited:
                         Say(Loc.T("no_move", name, e.Value));
+                        _audio.Play(Sfx.Blocked, 1f, 0.5f);
                         yield return Wait(0.7f);
                         break;
                     case GameEventType.PawnDeployed:
                         Say(Loc.T("deploy", name));
+                        _audio.Play(Sfx.Deploy);
                         yield return Hop(e.Player, e.Pawn, 0, e.To);
                         break;
                     case GameEventType.PawnMoved:
@@ -887,22 +1079,27 @@ namespace Game.Presentation.Greybox
                         break;
                     case GameEventType.PawnJumpedGate:
                         Say(Loc.T("gate_jump", name));
+                        _audio.Play(Sfx.Deploy);
                         yield return Hop(e.Player, e.Pawn, 0, e.To);
                         break;
                     case GameEventType.PawnWaitingAtGate:
                         Say(Loc.T("gate_wait", name));
+                        _audio.Play(Sfx.Blocked);
                         yield return Wait(1.1f);
                         break;
                     case GameEventType.PawnCaptured:
                         Say(Loc.T("capture", PlayerName(e.Value), name));
+                        _audio.Play(Sfx.Capture);
                         yield return Wait(0.35f);
                         break;
                     case GameEventType.TowerFormed:
                         Say(Loc.T("tower", name, e.Value, e.From));
+                        _audio.Play(Sfx.Tower);
                         yield return Wait(0.3f);
                         break;
                     case GameEventType.CheckpointReached:
                         Say(Loc.T("reach_cp", name));
+                        _audio.Play(Sfx.Checkpoint);
                         yield return EnterDuel(e.Player);
                         break;
                     case GameEventType.CheckpointRolled:
@@ -916,18 +1113,21 @@ namespace Game.Presentation.Greybox
                         break;
                     case GameEventType.DuelTied:
                         Say(Loc.T("tie", e.Value, name));
+                        _audio.Play(Sfx.DuelTie);
                         yield return FlashDuel(Loc.T("duel_tie"), Theme.Rim);
                         yield return Shot("03-duel-tie");
                         yield return Wait(0.5f);
                         break;
                     case GameEventType.DuelWon:
                         Say(Loc.T("duel_won", name));
+                        _audio.Play(Sfx.DuelWin);
                         yield return FlashDuel(Loc.T("duel_pass"), GoColor);
                         yield return Shot("04-duel-won");
                         yield return Wait(0.6f);
                         break;
                     case GameEventType.DuelLost:
                         Say(Loc.T("duel_lost", name));
+                        _audio.Play(Sfx.DuelLose);
                         _ambassadorKick = 1f;
                         break;
                     case GameEventType.PawnPenalised:
@@ -938,10 +1138,12 @@ namespace Game.Presentation.Greybox
                         break;
                     case GameEventType.ExtraRollGranted:
                         Say(Loc.T("six_again", name));
+                        _audio.Play(Sfx.SixAgain);
                         yield return Wait(0.25f);
                         break;
                     case GameEventType.MatchWon:
                         Say(Loc.T("wins", name));
+                        _audio.Play(Sfx.Victory);
                         break;
                 }
             }
@@ -1164,6 +1366,8 @@ namespace Game.Presentation.Greybox
             {
                 var target = ClassicBoardLayout.SpacePosition(space) + Vector3.up * (TileTop + OthersOnSpace(s, space, player, pawn) * ClassicKit.PawnHeight);
                 yield return MoveTo(t, target, 0.13f, 0.35f);
+                // Each step sounds a little higher than the last, so a long move climbs.
+                _audio.Play(Sfx.Step, 0.92f + 0.04f * Mathf.Min(8, space - Mathf.Max(from, 0)), 0.9f);
                 // Touch-down: the space gives under the pawn, harder where the pawn stops.
                 _tiles[space].Bump(space == to ? 1.4f : 0.8f);
             }
@@ -1299,7 +1503,11 @@ namespace Game.Presentation.Greybox
                         if (!_tapTargets.TryGetValue(hits[i].collider, out target)) continue;
                         _hasChoice = TryResolve(target, legal, out _choice, ref reason);
                     }
-                    if (!_hasChoice && reason != MoveBlock.None) Say(Explain(reason));
+                    if (!_hasChoice && reason != MoveBlock.None)
+                    {
+                        Say(Explain(reason));
+                        _audio.Play(Sfx.Blocked);
+                    }
                 }
                 yield return null;
             }

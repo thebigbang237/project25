@@ -37,7 +37,7 @@ namespace Game.App
             { "player2", new[] { "Green", "Vert" } },
             { "player3", new[] { "Purple", "Violet" } },
             { "bot", new[] { "BOT", "ROBOT" } },
-            { "status", new[] { "{0} home · {1} out · {2} done", "{0} maison · {1} en jeu · {2} arrivés" } },
+            { "status", new[] { "home {0} · out {1} · done {2}", "base {0} · jeu {1} · fini {2}" } },
 
             // Buttons
             { "roll", new[] { "ROLL", "LANCER" } },
@@ -95,11 +95,27 @@ namespace Game.App
             { "seat_human", new[] { "{0}: Human", "{0} : Humain" } },
             { "seat_bot", new[] { "{0}: Bot", "{0} : Robot" } },
             { "seat_out", new[] { "{0}: not playing", "{0} : ne joue pas" } },
+            { "bots", new[] { "Bots: {0}", "Robots : {0}" } },
+            { "bots_easy", new[] { "Easy", "Facile" } },
+            { "bots_normal", new[] { "Normal", "Normal" } },
+            { "bots_hard", new[] { "Hard", "Difficile" } },
             { "pawns_classic", new[] { "Pawns each: {0} (Classic)", "Pions par joueur : {0} (Classique)" } },
             { "pawns_quick", new[] { "Pawns each: {0} (quick test)", "Pions par joueur : {0} (test rapide)" } },
             { "help", new[] {
                 "Roll a 6 to bring a pawn out. A 6 always rolls again.\nLand on a single opponent to send it home.\nTwo or more of your pawns make a tower: opponents need a 6 to pass it and can never land on it.\nReach 25 exactly, then roll higher than the checkpoint.\nFirst to pass all pawns wins.",
                 "Faites 6 pour sortir un pion. Un 6 permet toujours de relancer.\nArrivez sur un pion adverse seul pour le renvoyer à la maison.\nDeux pions ou plus forment une tour : il faut un 6 pour la franchir et on ne peut jamais s'y arrêter.\nAtteignez 25 exactement, puis faites plus que le checkpoint.\nLe premier à faire passer tous ses pions gagne." } },
+            // Settings and pause
+            { "settings", new[] { "Settings", "Réglages" } },
+            { "paused", new[] { "Paused", "Pause" } },
+            { "on", new[] { "On", "Activé" } },
+            { "off", new[] { "Off", "Désactivé" } },
+            { "set_music", new[] { "Music: {0}", "Musique : {0}" } },
+            { "set_sound", new[] { "Sounds: {0}", "Sons : {0}" } },
+            { "set_motion", new[] { "Reduced motion: {0}", "Animations réduites : {0}" } },
+            { "resume", new[] { "RESUME", "REPRENDRE" } },
+            { "close", new[] { "CLOSE", "FERMER" } },
+            { "quit_match", new[] { "Quit match", "Quitter la partie" } },
+
             // Tutorial
             { "how_to_play", new[] { "HOW TO PLAY", "COMMENT JOUER" } },
             { "next", new[] { "NEXT", "SUIVANT" } },

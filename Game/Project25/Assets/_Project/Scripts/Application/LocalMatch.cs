@@ -16,10 +16,20 @@ namespace Game.App
     /// Owns the dice and the current state; all rule decisions are delegated to <see cref="RulesEngine"/>.
     /// An online match will expose the same surface but receive its steps from the server.
     /// </summary>
+    /// <summary>How well the computer players choose their moves. They never get better dice.</summary>
+    public enum BotLevel
+    {
+        Easy = 0,
+        Normal = 1,
+        Hard = 2,
+    }
+
     public sealed class LocalMatch
     {
         private readonly IRandomSource _dice;
-        private readonly IActionPolicy _botPolicy = new GreedyPolicy();
+        private readonly IActionPolicy _botPolicy;
+        // Separate from the dice so that a bot's own coin flips never change what anyone rolls.
+        private readonly IRandomSource _botRandom = new SeededRandom(0x51ED5EEDUL);
         private readonly SeatKind[] _seats;
 
         public RulesetConfig Config { get; private set; }
@@ -34,7 +44,7 @@ namespace Game.App
         {
         }
 
-        public LocalMatch(RulesetConfig config, SeatKind[] seats, IRandomSource dice, GameState initialState = null)
+        public LocalMatch(RulesetConfig config, SeatKind[] seats, IRandomSource dice, GameState initialState = null, BotLevel botLevel = BotLevel.Normal)
         {
             if (config == null) throw new ArgumentNullException("config");
             if (seats == null) throw new ArgumentNullException("seats");
@@ -42,9 +52,23 @@ namespace Game.App
             Config = config;
             _seats = (SeatKind[])seats.Clone();
             _dice = dice;
+            BotLevel = botLevel;
+            _botPolicy = PolicyFor(botLevel);
             State = initialState ?? GameState.CreateNew(config, seats.Length);
             if (State.PlayerCount != seats.Length) throw new ArgumentException("Seat count does not match the state.", "seats");
             MovementRollCounts = new int[config.DieSides + 1];
+        }
+
+        public BotLevel BotLevel { get; private set; }
+
+        public static IActionPolicy PolicyFor(BotLevel level)
+        {
+            switch (level)
+            {
+                case BotLevel.Easy: return new CasualPolicy();
+                case BotLevel.Hard: return new TacticalPolicy();
+                default: return new GreedyPolicy();
+            }
         }
 
         public int PlayerCount { get { return _seats.Length; } }
@@ -85,7 +109,7 @@ namespace Game.App
 
         public GameAction BotChoice(List<GameAction> legal)
         {
-            return _botPolicy.Choose(State, Config, legal, _dice);
+            return _botPolicy.Choose(State, Config, legal, _botRandom);
         }
 
         public StepResult Act(GameAction action)

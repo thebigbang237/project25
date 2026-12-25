@@ -47,7 +47,7 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 - **Messages** appear in one bar under the chips, with the previous message faintly below it.
 - **ROLL** is a round button at the bottom in the active player's colour; it pulses when it is that player's turn.
 - **Checkpoint duel:** when a pawn reaches 25 the camera closes in on the gate, the player's die comes up to face the checkpoint's dark die, the Ambassador (the large dark pawn under the gate) reacts, and a panel shows both numbers with the result: tie, passed, or back N spaces.
-- **Languages:** English and French, switched from the start screen. All text lives in `Scripts/Application/Loc.cs`.
+- **Languages:** English and French, switched from the settings screen (first launch follows the phone's language). All text lives in `Scripts/Application/Loc.cs`.
 - Space numbers hide while a pawn stands on them.
 - The camera framing is handled by `CameraDirector`; it has a reduced-motion switch for later settings screens.
 
@@ -57,13 +57,42 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 - Lessons are data: see the `Lessons` list in `GreyboxGame.cs` and the `tut_*` texts in `Loc.cs`.
 - `build_classic_kit.py` now deletes what its earlier runs created before building, so re-running it in the same Blender session no longer renames parts.
 
+## Sound and settings (Milestone 2)
+
+- **Sound:** 14 effects (tap, dice shake and landing, pawn step, deploy, capture, tower, checkpoint, duel tie / win / lose, blocked, six again, victory) and one 12-second ambient loop. All of them are generated in code at start-up (`Scripts/Presentation/Audio/Synth.cs`, `SoundBank.cs`), so there are no audio files and nothing licensed. They are placeholders: a sound designer can later replace any of them by loading a clip instead of synthesising it in `SoundBank`.
+- **AudioDirector** plays them (6 voices plus a music source). Automated test runs are muted.
+- **Settings / pause:** the "II" button in a match pauses the game (`Time.timeScale = 0`) and opens the panel; the start screen has a Settings button that opens the same panel without the "Quit match" button. Switches: music, sounds, reduced motion, language. Saved in PlayerPrefs through `GameSettings.cs`.
+- `Project > Play Tutorial Test` now also opens the pause panel, flips every switch twice and checks that the game resumes.
+
+## Computer players (Milestone 2)
+
+The start screen has a **Bots** button: Easy, Normal or Hard (remembered between sessions). All three use the same dice as a human and see only the board; the difference is only in which pawn they choose.
+
+- **Easy** (`CasualPolicy`): half of its choices are random, the rest are Normal's.
+- **Normal** (`GreedyPolicy`): checkpoint, then capture, then bring a pawn out, then push the front pawn.
+- **Hard** (`TacticalPolicy`): for each legal move it plays the move on a copy of the board and compares, before and after, how likely each of its lone pawns is to be captured before its next turn. It keeps towers together when an opponent is close behind and rescues threatened pawns before advancing safe ones.
+
+Measured with `Project > Run Balance Simulation` (two players, 4000 matches per pairing, each side starting half):
+
+| Pairing | First-named wins |
+|---|---|
+| Hard vs Normal | 56.4% |
+| Normal vs Easy | 58.8% |
+| Hard vs Easy | 65.5% |
+| One Hard among three Normal (4 players) | 31.3% (25% = no advantage) |
+
+The game is mostly dice, so these gaps are about as large as choice of pawn alone can make them. Removing the capture-risk estimate drops Hard to 50.6% against Normal, so that is where its edge comes from.
+
 ## What the prototype deliberately is not
-- No sound, saving, settings screen or online play yet.
-- The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface, icons and settings screen are still to come.
+- No saving of matches in progress or online play yet.
+- The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface and icons are still to come.
 - Player four is purple rather than yellow so it stays readable on the gold half of the board.
 
 ## Verified so far
-- All 47 rules tests pass in Unity 6000.7.1f1.
+- All rules tests pass in Unity 6000.7.1f1 (53 at the last run).
 - 6000 simulated matches finished without a stall.
 - A four-bot match ran to completion in Play mode with no runtime errors.
 - Human roll, home-pad tap and destination tap were exercised in Play mode.
+- With sound and settings in: two four-bot matches finished (221 and 467 rolls) with no runtime errors; duel and tutorial runs completed; pause opened and resumed.
+- With the three bot levels in: 53 rules tests pass (6 new ones for the bots, including 40 mixed-bot matches played legally to the end); a four-Hard-bot match finished in Play mode (275 rolls).
+- Sounds were checked numerically only (levels, length, pitch, loop seam). Nobody has listened to them yet, and the pause button has not been pressed by hand.

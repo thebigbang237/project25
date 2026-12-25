@@ -29,6 +29,9 @@ namespace Game.Presentation.Greybox
         public readonly Sprite Rounded;
         public readonly Sprite Circle;
 
+        /// <summary>Called whenever any button made by this toolkit is pressed (for the tap sound).</summary>
+        public Action Clicked;
+
         public GreyboxUi()
         {
             Font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -166,7 +169,11 @@ namespace Game.Presentation.Greybox
         {
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            if (onClick != null) button.onClick.AddListener(() => onClick());
+            button.onClick.AddListener(() =>
+            {
+                if (Clicked != null) Clicked();
+                if (onClick != null) onClick();
+            });
             text = Label("Text", image.transform, Middle, Vector2.zero, size, fontSize, TextAnchor.MiddleCenter, Color.white, true);
             text.text = label;
             return button;
