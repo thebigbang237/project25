@@ -61,6 +61,9 @@ namespace Game.App
 
         public BotLevel BotLevel { get; private set; }
 
+        /// <summary>True when the last movement roll used the better odds given to a stuck player.</summary>
+        public bool LastRollBoosted { get; private set; }
+
         public static IActionPolicy PolicyFor(BotLevel level)
         {
             switch (level)
@@ -82,7 +85,8 @@ namespace Game.App
         public StepResult Roll()
         {
             bool movement = State.Phase == TurnPhase.AwaitingRoll;
-            int die = _dice.RollDie(Config.DieSides);
+            LastRollBoosted = movement && DiceModel.BoostPercent(State, Config) > 0;
+            int die = DiceModel.Roll(State, Config, _dice);
             var result = RulesEngine.ApplyRoll(State, Config, die);
             if (result.Ok)
             {

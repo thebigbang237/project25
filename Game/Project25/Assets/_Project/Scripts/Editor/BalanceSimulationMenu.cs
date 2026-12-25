@@ -33,15 +33,17 @@ namespace Game.EditorTools
                 }
             }
 
-            sb.AppendLine("OPTION: tries at the deploy number while a player has no pawn on the route (1 = current rule)");
-            foreach (int tries in new[] { 1, 2, 3 })
+            sb.AppendLine("Help for a stuck player: chance of a six while nothing else could move (17 = plain die)");
+            foreach (int percent in new[] { 0, 25, 33, 40, 50 })
             {
-                var option = RulesetConfig.ClassicV1();
-                option.EntryAttempts = tries;
-                sb.AppendLine("-- tries=" + tries);
-                sb.AppendLine(Report(option, 2, new GreedyPolicy()));
-                sb.AppendLine(Report(option, 4, new GreedyPolicy()));
+                foreach (int players in new[] { 2, 4 })
+                {
+                    var option = RulesetConfig.ClassicV1();
+                    option.StuckSixChancePercent = percent;
+                    sb.AppendLine(StuckRow(option, players, percent));
+                }
             }
+            sb.AppendLine();
 
             sb.AppendLine("Bot ladder, 2 players, " + (LadderMatches * 2) + " matches per pairing (each side starts half of them)");
             sb.AppendLine(Ladder(config, "Hard vs Normal", new TacticalPolicy(), new GreedyPolicy()));
@@ -101,6 +103,30 @@ namespace Game.EditorTools
         }
 
         private const int LadderMatches = 2000;
+
+        private static string StuckRow(RulesetConfig config, int players, int percent)
+        {
+            var turns = new List<int>();
+            var idle = new List<int>();
+            long rolls = 0, forfeits = 0, captures = 0;
+            var wins = new int[players];
+            for (int i = 0; i < MatchesPerSetup; i++)
+            {
+                var r = MatchSimulator.Play(config, players, (ulong)(1000 + i), new GreedyPolicy(), RollLimit);
+                if (r.Stalled) continue;
+                turns.Add(r.Turns); idle.Add(r.LongestIdleTurns);
+                rolls += r.MovementRolls; forfeits += r.ForfeitedRolls; captures += r.Captures; wins[r.Winner]++;
+            }
+            turns.Sort(); idle.Sort();
+            int n = turns.Count;
+            int best = 0, worst = int.MaxValue;
+            foreach (int w in wins) { if (w > best) best = w; if (w < worst) worst = w; }
+            return "  " + percent + "% " + players + "p: median turns=" + turns[n / 2]
+                + " wasted rolls=" + (100.0 * forfeits / rolls).ToString("0") + "%"
+                + " longest wait in a match: median=" + idle[n / 2] + " p90=" + idle[n * 9 / 10] + " worst=" + idle[n - 1]
+                + " captures=" + Avg(captures, n)
+                + " seat wins " + (100.0 * worst / n).ToString("0.0") + "-" + (100.0 * best / n).ToString("0.0") + "%";
+        }
 
         private static string Ladder(RulesetConfig config, string name, IActionPolicy a, IActionPolicy b)
         {

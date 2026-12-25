@@ -85,3 +85,7 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 - About 4 in 10 rolls are forfeited (no legal move), mostly while waiting for a six or an exact number.
 - In 4-player matches the first seat won 27.6% and the last seat 21.4% (25% would be even).
 - No simulated match stalled.
+
+## Dice: help for a stuck player — CONFIRMED (owner, 2026-12-25)
+
+Every movement roll is a plain die, except: when the player about to roll could move with nothing but a six, the chance of a six is 1 in 3 instead of 1 in 6. The rule depends only on the board position, applies equally to every player and bot, and is shown on screen when it applies. Checkpoint and duel rolls are always plain. A "three tries per turn" rule was considered and rejected by the owner.

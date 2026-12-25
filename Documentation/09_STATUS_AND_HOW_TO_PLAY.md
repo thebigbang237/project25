@@ -84,17 +84,20 @@ Measured with `Project > Run Balance Simulation` (two players, 4000 matches per 
 
 The game is mostly dice, so these gaps are about as large as choice of pawn alone can make them. Removing the capture-risk estimate drops Hard to 50.6% against Normal, so that is where its edge comes from.
 
-## Option under review: tries to get out
+## Help for a stuck player (owner decision, 2026-12-25)
 
-`RulesetConfig.EntryAttempts` (default 1, the confirmed rule). Set to 3, a player with no pawn on the route rolls up to three times per turn for the six. Not switched on, and the interface does not announce the extra tries yet. Simulation, Normal bots, 1000 matches each:
+When the player about to roll could move with nothing but a six (all pawns at home, or every pawn held behind an opposing tower), the chance of a six rises from 1 in 6 to 1 in 3. The screen says so when it applies ("Stuck: better odds of a six"). It depends only on the board, is identical for every seat, human or bot, and never looks at who is ahead. Duel dice are always plain. Code: `Core/DiceModel.cs`, value `RulesetConfig.StuckSixChancePercent` (0 switches it off).
 
-| Tries | 2 players: turns / rolls (median) | 4 players: turns / rolls (median) |
-|---|---|---|
-| 1 | 118 / 141 | 309 / 372 |
-| 2 | 113 / 158 | 288 / 446 |
-| 3 | 110 / 165 | 277 / 488 |
+Simulation, Normal bots, 1000 matches per row:
 
-Chance of waiting 10 or more turns for a first pawn: 16% with one try, 0.4% with three.
+| Six chance when stuck | Players | Median turns | Wasted rolls | Longest wait in a match (median / 9 in 10 under) | Captures per match |
+|---|---|---|---|---|---|
+| 17% (plain) | 2 | 118 | 32% | 12 / 21 turns | 6.6 |
+| 33% | 2 | 112 | 23% | 7 / 12 turns | 8.8 |
+| 17% (plain) | 4 | 309 | 39% | 18 / 28 turns | 30.0 |
+| 33% | 4 | 283 | 26% | 9 / 14 turns | 41.2 |
+
+The waits that remain are mostly at the end of the route, where a pawn needs one exact number to reach 25. That is not covered by this rule.
 
 ## What the prototype deliberately is not
 - No saving of matches in progress or online play yet.

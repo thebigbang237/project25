@@ -57,6 +57,7 @@ namespace Game.App
             { "gate_wait", new[] { "Space 1 is blocked by a tower. {0} waits: another 6 jumps over it", "La case 1 est bloquée par une tour. {0} attend : un autre 6 permet de sauter" } },
             { "capture", new[] { "{0} sends {1}'s pawn home", "{0} renvoie un pion de {1} à la maison" } },
             { "tower", new[] { "{0} has a tower of {1} on space {2}", "{0} a une tour de {1} sur la case {2}" } },
+            { "lucky_die", new[] { "Stuck: better odds of a six", "Bloqué : plus de chances de faire 6" } },
             { "six_again", new[] { "Six: {0} rolls again", "Six : {0} relance" } },
             { "wins", new[] { "{0} wins the match", "{0} gagne la partie" } },
             { "rolled", new[] { "{0} rolled {1}", "{0} a fait {1}" } },

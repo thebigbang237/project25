@@ -160,35 +160,44 @@ namespace Game.Core.Tests
         }
     
         [Test]
-        public void EntryAttempts_Option_GivesThreeTriesOnlyWhileNothingIsOnTheRoute()
+        public void StuckHelp_AppliesOnlyWhenNothingButTheDeployNumberWouldMove()
         {
-            Config.EntryAttempts = 3;
-            var s = NewGame(2);
+            Config.StuckSixChancePercent = 40;
 
-            var first = Roll(s, 2);
-            Assert.IsTrue(Has(first, GameEventType.EntryRetryGranted));
-            Assert.AreEqual(0, first.State.ActivePlayer);
+            // Everything at home: only a six does anything.
+            var home = NewGame(2);
+            Assert.IsTrue(DiceModel.IsStuck(home, Config));
+            Assert.AreEqual(40, DiceModel.BoostPercent(home, Config));
 
-            var second = Roll(first.State, 3);
-            Assert.AreEqual(0, second.State.ActivePlayer);
+            // A pawn that can walk: plain die.
+            var free = NewGame(2);
+            Place(free, 0, 0, 5);
+            Assert.IsFalse(DiceModel.IsStuck(free, Config));
+            Assert.AreEqual(0, DiceModel.BoostPercent(free, Config));
 
-            var third = Roll(second.State, 4);
-            Assert.IsTrue(Has(third, GameEventType.TurnPassed));
-            Assert.AreEqual(1, third.State.ActivePlayer);
+            // The only pawn out sits right behind an opposing tower: again only a six helps.
+            var blocked = NewGame(2);
+            Place(blocked, 0, 0, 5);
+            Place(blocked, 1, 0, 6);
+            Place(blocked, 1, 1, 6);
+            Assert.IsTrue(DiceModel.IsStuck(blocked, Config));
 
-            // With a pawn already out, a wasted roll simply ends the turn.
-            var t = NewGame(2);
-            Place(t, 0, 0, 24);
-            var wasted = Roll(t, 5);
-            Assert.IsFalse(Has(wasted, GameEventType.EntryRetryGranted));
-            Assert.AreEqual(1, wasted.State.ActivePlayer);
+            // Switched off, the die is always plain.
+            Config.StuckSixChancePercent = 0;
+            Assert.AreEqual(0, DiceModel.BoostPercent(home, Config));
         }
 
         [Test]
-        public void EntryAttempts_Default_IsOneTry()
+        public void StuckHelp_ProducesRoughlyThePublishedOdds_AndOnlyValidFaces()
         {
-            var s = NewGame(2);
-            Assert.AreEqual(1, Roll(s, 2).State.ActivePlayer);
+            Config.StuckSixChancePercent = 40;
+            var home = NewGame(2);
+            var random = new SeededRandom(99);
+            var counts = new int[7];
+            for (int i = 0; i < 6000; i++) counts[DiceModel.Roll(home, Config, random)]++;
+
+            Assert.That(counts[6], Is.InRange(2250, 2550)); // 40% of 6000 = 2400
+            for (int face = 1; face <= 5; face++) Assert.That(counts[face], Is.InRange(600, 840)); // 12% each = 720
         }
     }
 }

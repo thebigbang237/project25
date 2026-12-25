@@ -22,8 +22,6 @@ namespace Game.Core
         ExtraRollGranted,
         TurnPassed,
         MatchWon,
-        /// <summary>The player had no pawn on the route and gets another try at the deploy number. Value = tries left.</summary>
-        EntryRetryGranted,
     }
 
     /// <summary>

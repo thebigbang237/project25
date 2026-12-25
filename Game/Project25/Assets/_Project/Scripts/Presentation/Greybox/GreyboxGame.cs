@@ -874,6 +874,8 @@ namespace Game.Presentation.Greybox
                 dice = _scriptedDice;
                 _scriptedRolls = null;
             }
+            // Scripted rolls (tutorial, tests) must come out exactly as written.
+            if (_scriptedDice != null || _tutorial) config.StuckSixChancePercent = 0;
             // The tutorial is scripted around the Normal bot, so it keeps it whatever the menu says.
             _match = new LocalMatch(config, seats, dice, _scenarioState, _tutorial ? BotLevel.Normal : _menuBots);
             _scenarioState = null;
@@ -1039,7 +1041,8 @@ namespace Game.Presentation.Greybox
             }
 #endif
             // The number is already decided by the match; the die only shows it.
-            _dieCaption.text = "";
+            // When the stuck-player help applied, say so: the rule is public, not a hidden thumb on the scale.
+            _dieCaption.text = _match.LastRollBoosted && !checkpoint ? Loc.T("lucky_die") : "";
             if (value > 0)
             {
                 _audio.Play(Sfx.DiceShake);

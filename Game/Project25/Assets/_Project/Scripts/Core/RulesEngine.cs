@@ -272,16 +272,6 @@ namespace Game.Core
                 return;
             }
 
-            // Optional: a player with nothing on the route keeps trying for the deploy number.
-            if (s.RollsThisTurn < config.EntryAttempts
-                && s.CountWithStatus(s.ActivePlayer, PawnStatus.OnRoute) == 0
-                && s.CountWithStatus(s.ActivePlayer, PawnStatus.AtCheckpoint) == 0
-                && s.CountWithStatus(s.ActivePlayer, PawnStatus.Home) > 0)
-            {
-                events.Add(new GameEvent(GameEventType.EntryRetryGranted, s.ActivePlayer, value: config.EntryAttempts - s.RollsThisTurn));
-                return;
-            }
-
             s.ActivePlayer = (s.ActivePlayer + 1) % s.PlayerCount;
             s.RollsThisTurn = 0;
             s.GatePawn = -1;

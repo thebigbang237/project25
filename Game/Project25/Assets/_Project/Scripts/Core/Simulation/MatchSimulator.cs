@@ -64,6 +64,8 @@ namespace Game.Core.Simulation
         public int MovementRolls;
         public int Turns = 1;
         public int ForfeitedRolls;
+        /// <summary>Longest run of turns in which one player could not move at all.</summary>
+        public int LongestIdleTurns;
         public int Captures;
         public int Duels;
         public int DuelsWon;
@@ -92,6 +94,7 @@ namespace Game.Core.Simulation
             var random = new SeededRandom(seed);
             var state = GameState.CreateNew(config, playerCount);
             var result = new MatchResult();
+            var idle = new int[playerCount * 2]; // per player: current idle run, whether this turn moved anything
 
             while (state.Phase != TurnPhase.Finished)
             {
@@ -109,9 +112,10 @@ namespace Game.Core.Simulation
                 }
                 else
                 {
-                    step = RulesEngine.ApplyRoll(state, config, random.RollDie(config.DieSides));
+                    step = RulesEngine.ApplyRoll(state, config, DiceModel.Roll(state, config, random));
                 }
 
+                TrackIdle(result, state, step, idle);
                 if (!step.Ok) throw new System.InvalidOperationException("Simulation produced a rejected step: " + step.Error);
                 Tally(result, step.Events);
                 state = step.State;
@@ -120,6 +124,20 @@ namespace Game.Core.Simulation
             result.Winner = state.Winner;
             result.FinalState = GameStateCodec.Encode(state);
             return result;
+        }
+
+        private static void TrackIdle(MatchResult result, GameState before, StepResult step, int[] idle)
+        {
+            if (!step.Ok) return;
+            int player = before.ActivePlayer;
+            if (before.Phase == TurnPhase.AwaitingAction) idle[player * 2 + 1] = 1;
+            for (int i = 0; i < step.Events.Count; i++)
+            {
+                if (step.Events[i].Type != GameEventType.TurnPassed) continue;
+                if (idle[player * 2 + 1] == 1) idle[player * 2] = 0;
+                else if (++idle[player * 2] > result.LongestIdleTurns) result.LongestIdleTurns = idle[player * 2];
+                idle[player * 2 + 1] = 0;
+            }
         }
 
         private static void Tally(MatchResult result, IReadOnlyList<GameEvent> events)
