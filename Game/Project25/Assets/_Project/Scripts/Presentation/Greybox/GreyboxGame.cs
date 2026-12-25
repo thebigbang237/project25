@@ -334,16 +334,17 @@ namespace Game.Presentation.Greybox
         private void BuildHud()
         {
             _ui = new GreyboxUi();
-            var root = _ui.Root;
+            var root = _ui.SafeRoot;
 
             _bannerBack = _ui.Box("Banner", root, GreyboxUi.Top, new Vector2(0f, 0f), new Vector2(1080f, 120f), Color.gray);
             _banner = _ui.Label("Banner Text", _bannerBack.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(1040f, 120f), 42, TextAnchor.MiddleCenter, Color.white);
             _logText = _ui.Label("Log", root, GreyboxUi.Top, new Vector2(0f, -125f), new Vector2(1040f, 110f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
 
-            _status = _ui.Label("Status", root, GreyboxUi.BottomLeft, new Vector2(20f, 20f), new Vector2(430f, 220f), 26, TextAnchor.LowerLeft, Color.white);
+            _status = _ui.Label("Status", root, GreyboxUi.BottomLeft, new Vector2(16f, 16f), new Vector2(330f, 200f), 22, TextAnchor.LowerLeft, Color.white);
+            _status.horizontalOverflow = HorizontalWrapMode.Overflow;
 
-            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 130f), new Vector2(400f, 40f), 28, TextAnchor.MiddleCenter, Color.white);
-            _rollButton = _ui.MakeButton("Roll", root, GreyboxUi.Bottom, new Vector2(0f, 20f), new Vector2(360f, 100f), "ROLL", 46, new Color(0.15f, 0.6f, 0.3f), () => _rollTapped = true, out _rollLabel);
+            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(40f, 130f), new Vector2(400f, 40f), 28, TextAnchor.MiddleCenter, Color.white);
+            _rollButton = _ui.MakeButton("Roll", root, GreyboxUi.Bottom, new Vector2(40f, 20f), new Vector2(300f, 100f), "ROLL", 46, new Color(0.15f, 0.6f, 0.3f), () => _rollTapped = true, out _rollLabel);
 
             _ui.MakeButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-20f, 20f), new Vector2(180f, 80f), "Speed x1", 28, new Color(0.25f, 0.25f, 0.3f), ToggleSpeed, out _speedLabel);
             Text menuLabel;
@@ -465,10 +466,10 @@ namespace Game.Presentation.Greybox
             {
                 sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(PlayerColors[p])).Append('>');
                 sb.Append(p == s.ActivePlayer ? "> " : "  ");
-                sb.Append(PlayerNames[p]).Append(_match.IsHuman(p) ? "" : " (bot)").Append("</color>");
-                sb.Append("  home ").Append(s.CountWithStatus(p, PawnStatus.Home));
-                sb.Append("  board ").Append(s.CountWithStatus(p, PawnStatus.OnRoute) + s.CountWithStatus(p, PawnStatus.AtCheckpoint));
-                sb.Append("  done ").Append(s.CountWithStatus(p, PawnStatus.Completed)).Append('\n');
+                sb.Append(PlayerNames[p]).Append(_match.IsHuman(p) ? "" : " bot").Append("</color>");
+                sb.Append("  ").Append(s.CountWithStatus(p, PawnStatus.Home)).Append(" home");
+                sb.Append(" · ").Append(s.CountWithStatus(p, PawnStatus.OnRoute) + s.CountWithStatus(p, PawnStatus.AtCheckpoint)).Append(" out");
+                sb.Append(" · ").Append(s.CountWithStatus(p, PawnStatus.Completed)).Append(" done\n");
             }
             _status.text = sb.ToString();
             _bannerBack.color = s.Phase == TurnPhase.Finished ? Color.gray : PlayerColors[s.ActivePlayer] * 0.8f;

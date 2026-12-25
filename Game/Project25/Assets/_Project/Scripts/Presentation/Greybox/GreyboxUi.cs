@@ -19,6 +19,9 @@ namespace Game.Presentation.Greybox
         public static readonly Vector2 BottomRight = new Vector2(1f, 0f);
 
         public readonly Transform Root;
+
+        /// <summary>Parent for anything that must stay clear of notches, camera cut-outs and rounded corners.</summary>
+        public readonly Transform SafeRoot;
         public readonly Font Font;
 
         public GreyboxUi()
@@ -33,6 +36,17 @@ namespace Game.Presentation.Greybox
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             Root = canvasGo.transform;
+
+            var safeGo = new GameObject("Safe Area", typeof(RectTransform));
+            var safe = (RectTransform)safeGo.transform;
+            safe.SetParent(Root, false);
+            var area = Screen.safeArea;
+            float w = Mathf.Max(1f, Screen.width), h = Mathf.Max(1f, Screen.height);
+            safe.anchorMin = new Vector2(area.xMin / w, area.yMin / h);
+            safe.anchorMax = new Vector2(area.xMax / w, area.yMax / h);
+            safe.offsetMin = Vector2.zero;
+            safe.offsetMax = Vector2.zero;
+            SafeRoot = safe;
 
             if (EventSystem.current == null)
             {

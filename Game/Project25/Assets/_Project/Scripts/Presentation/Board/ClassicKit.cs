@@ -15,6 +15,9 @@ namespace Game.Presentation.Board
     {
         public const string ResourcePath = "Classic/ClassicKit";
 
+        /// <summary>A real material asset, so its shader ships in device builds (see KitMaterialAsset in the editor code).</summary>
+        public const string MaterialPath = "Classic/KitMaterial";
+
         // Part names, as the objects are named in Blender.
         public const string Tile = "Tile";
         public const string TileRing = "TileRing";
@@ -48,8 +51,14 @@ namespace Game.Presentation.Board
 
         private ClassicKit()
         {
-            var pipeline = GraphicsSettings.currentRenderPipeline;
-            _template = pipeline != null ? pipeline.defaultMaterial : null;
+            _template = Resources.Load<Material>(MaterialPath);
+            if (_template == null)
+            {
+                // Editor-only safety net; on a device this would be missing, hence the asset above.
+                var pipeline = GraphicsSettings.currentRenderPipeline;
+                _template = pipeline != null ? pipeline.defaultMaterial : null;
+                Debug.LogWarning("[Kit] " + MaterialPath + " is missing from Resources; device builds will render without materials.");
+            }
         }
 
         public static ClassicKit Load()
@@ -102,6 +111,7 @@ namespace Game.Presentation.Board
             else
             {
                 visual = Fallback(part, holder.transform);
+                ApplyTemplate(visual);
             }
 
             Paint(visual, color, smoothness);
@@ -171,6 +181,12 @@ namespace Game.Presentation.Board
             if (part == SlabRim) bottom = -0.4f - size.y * 0.5f + 0.03f;
             visual.transform.localPosition = new Vector3(0f, bottom, 0f);
             return visual;
+        }
+
+        private void ApplyTemplate(GameObject visual)
+        {
+            var renderer = visual.GetComponent<Renderer>();
+            if (renderer != null && _template != null) renderer.sharedMaterial = _template;
         }
     }
 }
