@@ -1,8 +1,8 @@
 """
-Classic kit of parts, v1.
+Classic kit of parts, v2 (adds the floating-island environment pieces).
 
 Builds every model the Classic board needs as separate, centred meshes (tile, ring, pawn, emblems, die,
-home pad, gate, path segment, slab) and exports them to
+home pad, gate, path segment, slab, island, rocks, tree, cloud) and exports them to
 Game/Project25/Assets/_Project/Resources/Classic/ClassicKit.fbx.
 
 Layout and colour are NOT in the models: Unity places the parts along whatever route is configured and
@@ -17,6 +17,7 @@ Nothing in the currently open scene is changed or deleted.
 """
 import math
 import os
+import random
 import traceback
 
 import bmesh
@@ -26,7 +27,7 @@ from mathutils import Matrix, Vector
 ROOT = r"D:\Project25"
 LOG = os.path.join(ROOT, "Art", "Blender", "scripts", "build_classic_kit.log")
 OUT_FBX = os.path.join(ROOT, "Game", "Project25", "Assets", "_Project", "Resources", "Classic", "ClassicKit.fbx")
-OUT_BLEND = os.path.join(ROOT, "Art", "Blender", "classic_kit_v1.blend")
+OUT_BLEND = os.path.join(ROOT, "Art", "Blender", "classic_kit_v2.blend")
 SCENE_NAME = "ClassicKit"
 
 # Sizes in board units. Keep in step with ClassicKit.cs.
@@ -44,13 +45,13 @@ def log(message):
         f.write(message + "\n")
 
 
-def finish(name, bm, collection, material):
+def finish(name, bm, collection, material, smooth=True):
     mesh = bpy.data.meshes.new(name)
     bm.normal_update()
     bm.to_mesh(mesh)
     bm.free()
     for poly in mesh.polygons:
-        poly.use_smooth = True
+        poly.use_smooth = smooth
     obj = bpy.data.objects.new(name, mesh)
     obj.data.materials.append(material)
     collection.objects.link(obj)
@@ -131,12 +132,94 @@ DIE_FACES = [
 ]
 
 
-def build():
+def roughen(bm, amount, seed):
+    """Pushes every vertex a little, the same way each run, for a chunky hand-cut look."""
+    rng = random.Random(seed)
+    for v in bm.verts:
+        v.co.x += rng.uniform(-amount, amount)
+        v.co.y += rng.uniform(-amount, amount)
+        v.co.z += rng.uniform(-amount, amount) * 0.6
+
+
+def build_environment(col, mat):
+    # Ground the board sits on: a wide plate whose top meets the underside of the board's rim.
+    plate_top = -(SLAB[2] + RIM[2]) + 0.03
+    plate = (9.6, 17.6, 0.6)
+    box("IslandTop", plate, (0, 0, plate_top - plate[2] * 0.5), col, mat, 0.22)
+
+    # Underside: a faceted rock tapering to a point, as if torn from the ground.
+    bm = bmesh.new()
+    depth = 6.5
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=True, segments=12, radius1=0.22, radius2=1.0, depth=depth,
+                          matrix=Matrix.Translation((0, 0, plate_top - plate[2] - depth * 0.5 + 0.05)))
+    top_z = plate_top - plate[2] + 0.05
+    for v in bm.verts:
+        # Stretch the round cone into the island's oblong footprint, widest at the top.
+        v.co.x *= plate[0] * 0.5 * 0.98
+        v.co.y *= plate[1] * 0.5 * 0.98
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
+    for v in bm.verts:
+        v.select = v.co.z < top_z - 0.2
+    rng = random.Random(7)
+    for v in bm.verts:
+        if v.co.z < top_z - 0.2:
+            v.co.x += rng.uniform(-0.35, 0.35)
+            v.co.y += rng.uniform(-0.35, 0.35)
+            v.co.z += rng.uniform(-0.3, 0.3)
+    finish("IslandRock", bm, col, mat, smooth=False)
+
+    # Boulder, about one unit across, sitting on Z = 0.
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.5, matrix=Matrix.Translation((0, 0, 0.32)) @ Matrix.Diagonal((1.0, 0.85, 0.7, 1.0)))
+    roughen(bm, 0.07, 3)
+    finish("Rock", bm, col, mat, smooth=False)
+
+    # Tree: faceted crown on a short trunk, two parts so each takes one colour.
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=True, segments=8, radius1=0.48, radius2=0.0, depth=0.8, matrix=Matrix.Translation((0, 0, 0.72)))
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=True, segments=8, radius1=0.36, radius2=0.0, depth=0.7, matrix=Matrix.Translation((0, 0, 1.18)))
+    finish("TreeTop", bm, col, mat, smooth=False)
+    cylinder("TreeTrunk", 0.09, 0.4, col, mat, 0.0, segments=8)
+
+    # Cloud: a few soft blobs, about three units wide, centred on its origin.
+    bm = bmesh.new()
+    for cx, cy, radius in ((0.0, 0.0, 0.9), (0.95, 0.1, 0.65), (-0.9, -0.05, 0.7), (0.3, 0.45, 0.6), (-0.3, -0.4, 0.55)):
+        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=radius,
+                                  matrix=Matrix.Translation((cx, cy, 0)) @ Matrix.Diagonal((1.0, 1.0, 0.5, 1.0)))
+    finish("Cloud", bm, col, mat)
+
+
+PART_NAMES = {
+    "Tile", "TileRing", "Pawn", "Emblem0", "Emblem1", "Emblem2", "Emblem3", "DieBody", "DiePips", "HomePad",
+    "Gate", "PathSegment", "Slab", "SlabRim", "IslandTop", "IslandRock", "Rock", "TreeTop", "TreeTrunk", "Cloud",
+}
+
+
+def remove_previous_kit():
+    """Deletes what earlier runs of this script made, so new objects keep their exact names
+    (Blender would otherwise call them "Pawn.001" and Unity would not find them)."""
+    for obj in list(bpy.data.objects):
+        if obj.name.split(".")[0] not in PART_NAMES:
+            continue
+        scenes = list(obj.users_scene)
+        if any(not sc.name.startswith(SCENE_NAME) for sc in scenes):
+            continue  # same name, but it lives in someone else's scene: leave it alone
+        mesh = obj.data
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
     for old in [sc for sc in bpy.data.scenes if sc.name.startswith(SCENE_NAME)]:
         try:
             bpy.data.scenes.remove(old)
         except Exception:
             pass
+    for col in list(bpy.data.collections):
+        if col.name.startswith(SCENE_NAME) and col.users == 0:
+            bpy.data.collections.remove(col)
+
+
+def build():
+    remove_previous_kit()
     scene = bpy.data.scenes.new(SCENE_NAME)
     col = bpy.data.collections.new(SCENE_NAME + " Parts")
     scene.collection.children.link(col)
@@ -181,6 +264,7 @@ def build():
 
     box("Slab", SLAB, (0, 0, -SLAB[2] * 0.5), col, mat, 0.12)
     box("SlabRim", RIM, (0, 0, -SLAB[2] - RIM[2] * 0.5 + 0.03), col, mat, 0.06)
+    build_environment(col, mat)
     return scene
 
 
@@ -207,6 +291,9 @@ def main():
     log("started")
     scene = build()
     log("built %d objects" % len(scene.objects))
+    renamed = [o.name for o in scene.objects if "." in o.name]
+    if renamed:
+        raise RuntimeError("Objects were renamed by Blender and Unity will not find them: " + ", ".join(renamed))
     export(scene)
     log("exported " + OUT_FBX + " (%d bytes)" % os.path.getsize(OUT_FBX))
     bpy.data.libraries.write(OUT_BLEND, {scene}, fake_user=True)

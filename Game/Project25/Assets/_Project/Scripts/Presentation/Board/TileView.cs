@@ -14,16 +14,18 @@ namespace Game.Presentation.Board
         private const float OccupiedRest = -0.025f;
 
         private Transform _top;
+        private Renderer _label;
         private float _offset;
         private float _velocity;
         private float _rest;
 
         public int Space { get; private set; }
 
-        public void Setup(int space, Transform top)
+        public void Setup(int space, Transform top, Renderer label = null)
         {
             Space = space;
             _top = top;
+            _label = label;
         }
 
         /// <summary>A pawn touched down: push the tile into its spring.</summary>
@@ -35,6 +37,8 @@ namespace Game.Presentation.Board
         public void SetOccupied(bool occupied)
         {
             _rest = occupied ? OccupiedRest : 0f;
+            // The number is hidden under a pawn rather than drawn through it.
+            if (_label != null) _label.enabled = !occupied;
         }
 
         private void Update()

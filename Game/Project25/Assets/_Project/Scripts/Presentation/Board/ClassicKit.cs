@@ -30,12 +30,23 @@ namespace Game.Presentation.Board
         public const string Slab = "Slab";
         public const string SlabRim = "SlabRim";
         public const string EmblemPrefix = "Emblem";
+        public const string IslandTop = "IslandTop";
+        public const string IslandRock = "IslandRock";
+        public const string Rock = "Rock";
+        public const string TreeTop = "TreeTop";
+        public const string TreeTrunk = "TreeTrunk";
+        public const string Cloud = "Cloud";
+
+        /// <summary>An unlit material asset for the sky backdrop (created by the editor alongside the kit material).</summary>
+        public const string SkyMaterialPath = "Classic/SkyMaterial";
 
         // Sizes the parts are modelled at, in board units. Views use these for stacking and placement.
         public const float TileHeight = 0.14f;
         public const float PawnHeight = 0.43f;
         public const float PadHeight = 0.08f;
         public const float DieSize = 0.42f;
+        public const float SlabWidth = 7.3f;
+        public const float SlabDepth = 15.4f;
 
         private struct Part
         {
@@ -71,7 +82,11 @@ namespace Game.Presentation.Board
             {
                 if (filter.sharedMesh == null) continue;
                 var t = filter.transform;
-                kit._parts[filter.gameObject.name] = new Part
+                // Blender appends ".001" to a name that is already taken; tolerate that.
+                string partName = filter.gameObject.name;
+                int dot = partName.IndexOf('.');
+                if (dot > 0) partName = partName.Substring(0, dot);
+                kit._parts[partName] = new Part
                 {
                     Mesh = filter.sharedMesh,
                     // Keep whatever orientation and unit scale the importer gave the part.

@@ -13,27 +13,28 @@ using UnityEngine.UI;
 namespace Game.Presentation.Greybox
 {
     /// <summary>
-    /// Milestone 1 greybox: a complete, playable Classic match with primitive visuals, built entirely from code.
-    /// It only presents: every outcome comes from Game.Core through <see cref="LocalMatch"/>, and what is shown
-    /// is driven by the events each step returns.
+    /// The playable Classic match: board, pawns, dice, checkpoint duel and interface, built from code on top
+    /// of the Blender kit. It only presents: every outcome comes from Game.Core through
+    /// <see cref="LocalMatch"/>, and what is shown is driven by the events each step returns.
     /// </summary>
     public sealed class GreyboxGame : MonoBehaviour
     {
         private const string SceneName = "Sandbox_Greybox";
 
-        /// <summary>Set by the editor menu "Project/Play Bot Match": start an all-bot match immediately, at high speed.</summary>
+        // Editor play-test switches, set from the "Project" menu.
         public const string AutoBotsPrefKey = "greybox.autobots";
-
-        /// <summary>Set by the editor menu "Project/Play Scripted Test": comma-separated opening rolls, Red human against one bot.</summary>
         public const string ScriptedRollsPrefKey = "greybox.script";
-        private int[] _scriptedRolls;
+        public const string ScenarioPrefKey = "greybox.scenario";
         private const string RuntimeLogPath = "Logs/dev-runtime.txt";
+
         private const float TileTop = ClassicKit.TileHeight;
         private const float PadTop = ClassicKit.PadHeight;
 
         private static readonly BoardTheme Theme = BoardTheme.Classic();
         private static readonly Color[] PlayerColors = Theme.Players;
-        private static readonly string[] PlayerNames = Theme.PlayerNames;
+        private static readonly Color ButtonColor = new Color(0.16f, 0.20f, 0.36f);
+        private static readonly Color GoColor = new Color(0.13f, 0.62f, 0.32f);
+        private static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.14f, 0.92f);
 
         private enum TapKind { Pawn, Space, Home }
 
@@ -45,39 +46,60 @@ namespace Game.Presentation.Greybox
         }
 
         private Camera _camera;
+        private CameraDirector _director;
         private GreyboxUi _ui;
+        private ClassicKit _kit;
         private Transform _pawnRoot;
+        private TileView[] _tiles;
+        private DieView _die;
+        private DieView _checkpointDie;
+        private Vector3 _dieHome;
+        private Transform _ambassador;
+        private float _ambassadorKick;
+
         private readonly Dictionary<Collider, TapTarget> _tapTargets = new Dictionary<Collider, TapTarget>();
         private readonly List<Collider> _pawnColliders = new List<Collider>();
         private readonly List<GameObject> _markers = new List<GameObject>();
         private readonly List<Transform> _pulsing = new List<Transform>();
-        private readonly Dictionary<Transform, Vector3> _baseScales = new Dictionary<Transform, Vector3>();
-        private readonly List<string> _log = new List<string>();
 
         private LocalMatch _match;
         private GameObject[,] _pawns;
-
-        private ClassicKit _kit;
-        private TileView[] _tiles;
-        private DieView _die;
-        private DieView _checkpointDie;
+        private bool _inDuel;
 
         // HUD
-        private Image _bannerBack;
-        private Text _banner;
-        private Text _logText;
-        private Text _status;
+        private readonly Image[] _chipOutline = new Image[4];
+        private readonly Image[] _chipBack = new Image[4];
+        private readonly Text[] _chipName = new Text[4];
+        private readonly Text[] _chipInfo = new Text[4];
+        private Image _toastBack;
+        private Text _toast;
+        private Text _previous;
         private Text _dieCaption;
         private Button _rollButton;
         private Text _rollLabel;
         private Text _speedLabel;
+        private Text _menuButtonLabel;
         private bool _rollTapped;
         private bool _fast;
 
+        // Duel panel
+        private GameObject _duelPanel;
+        private Image _duelBack;
+        private Text _duelTitle;
+        private Text _duelCheckpointLabel;
+        private Text _duelCheckpointValue;
+        private Text _duelPlayerLabel;
+        private Text _duelPlayerValue;
+        private Text _duelHint;
+
         // Menu
         private GameObject _menuPanel;
+        private Text _subtitle;
+        private Text _languageLabel;
         private Text _playersLabel;
         private Text _pawnsLabel;
+        private Text _startLabel;
+        private Text _help;
         private readonly Text[] _seatLabels = new Text[4];
         private readonly Button[] _seatButtons = new Button[4];
         private int _menuPlayers = 4;
@@ -86,9 +108,52 @@ namespace Game.Presentation.Greybox
 
         private GameObject _gameOverPanel;
         private Text _gameOverText;
+        private Text _newGameLabel;
 
         private bool _hasChoice;
         private GameAction _choice;
+
+        // Tutorial
+        private sealed class Lesson
+        {
+            public string TextKey;
+            public GameEventType Goal;
+            public int[] Rolls;
+            public Func<RulesetConfig, GameState> Build;
+        }
+
+        // Each lesson is a tiny position with fixed dice, finished when its goal event happens.
+        private static readonly Lesson[] Lessons =
+        {
+            new Lesson { TextKey = "tut_1", Goal = GameEventType.PawnMoved, Rolls = new[] { 6, 3 },
+                Build = c => new GameStateBuilder(c, 2).Build() },
+            new Lesson { TextKey = "tut_2", Goal = GameEventType.PawnCaptured, Rolls = new[] { 3 },
+                Build = c => new GameStateBuilder(c, 2).Place(0, 0, 4).Place(1, 0, 7).Build() },
+            new Lesson { TextKey = "tut_3", Goal = GameEventType.TowerFormed, Rolls = new[] { 3 },
+                Build = c => new GameStateBuilder(c, 2).Place(0, 0, 5).Place(0, 1, 8).Build() },
+            new Lesson { TextKey = "tut_4", Goal = GameEventType.PawnMoved, Rolls = new[] { 6 },
+                Build = c => new GameStateBuilder(c, 2).Place(0, 0, 7).Place(1, 0, 9).Place(1, 1, 9).Build() },
+            new Lesson { TextKey = "tut_5", Goal = GameEventType.PawnCompleted, Rolls = new[] { 3, 2, 5 },
+                Build = c => new GameStateBuilder(c, 2).Place(0, 0, 22).Build() },
+        };
+
+        private bool _tutorial;
+        private bool _tutorialAuto;
+        private int _lessonIndex;
+        private bool _lessonDone;
+        private bool _nextTapped;
+        private ScriptedThenRandomDice _scriptedDice;
+        private GameObject _lessonPanel;
+        private Text _lessonText;
+        private Button _lessonNext;
+        private Text _lessonNextLabel;
+        private Text _lessonSkipLabel;
+        private Text _howToLabel;
+
+        // Play-test state
+        private int[] _scriptedRolls;
+        private GameState _scenarioState;
+        private bool _devShots;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -97,37 +162,79 @@ namespace Game.Presentation.Greybox
             new GameObject("GreyboxGame").AddComponent<GreyboxGame>();
         }
 
+        private static string PlayerName(int player)
+        {
+            return Loc.T("player" + player);
+        }
+
         private void Start()
         {
             Application.targetFrameRate = 60;
             _camera = Camera.main;
-            if (_camera == null)
-            {
-                _camera = new GameObject("Greybox Camera").AddComponent<Camera>();
-            }
+            if (_camera == null) _camera = new GameObject("Game Camera").AddComponent<Camera>();
             _camera.clearFlags = CameraClearFlags.SolidColor;
             _camera.backgroundColor = Theme.Background;
-            FitCamera();
+            _director = _camera.GetComponent<CameraDirector>();
+            if (_director == null) _director = _camera.gameObject.AddComponent<CameraDirector>();
+            _director.Setup(ClassicBoardLayout.Center, ClassicBoardLayout.Width, ClassicBoardLayout.Depth);
+
             SetupLighting();
             _kit = ClassicKit.Load();
-
             BuildBoard();
+            new GameObject("Environment").AddComponent<EnvironmentView>()
+                .Build(_kit, Theme, _camera, ClassicBoardLayout.Center, ClassicKit.SlabWidth, ClassicKit.SlabDepth);
             BuildHud();
+            BuildDuelPanel();
             BuildMenu();
             BuildGameOver();
+            RefreshTexts();
             ShowMenu();
 
 #if UNITY_EDITOR
+            // Keep play tests running while another window has focus.
+            Application.runInBackground = true;
             DevLog("PLAY STARTED " + DateTime.Now.ToString("HH:mm:ss"), true);
             Application.logMessageReceived += OnLogMessage;
+            StartEditorPlayTest();
+#endif
+        }
+
+#if UNITY_EDITOR
+        // Editor-only: lets a play session be started in a known situation and checked afterwards.
+        private void StartEditorPlayTest()
+        {
             if (PlayerPrefs.GetInt(AutoBotsPrefKey, 0) == 1)
             {
                 PlayerPrefs.DeleteKey(AutoBotsPrefKey);
                 _menuPlayers = 4;
                 _menuPawns = 4;
                 for (int i = 0; i < _menuSeats.Length; i++) _menuSeats[i] = SeatKind.Bot;
-                Time.timeScale = 8f;
                 StartMatch();
+                Time.timeScale = 8f;
+            }
+            else if (PlayerPrefs.GetString(ScenarioPrefKey, "") == "duel")
+            {
+                // Red is two spaces from a tie-then-win duel, then a losing one. Screenshots are saved to Logs/shots.
+                PlayerPrefs.DeleteKey(ScenarioPrefKey);
+                _menuPlayers = 2;
+                _menuPawns = 4;
+                _menuSeats[0] = SeatKind.Bot;
+                _menuSeats[1] = SeatKind.Bot;
+                var config = RulesetConfig.ClassicV1();
+                _scenarioState = new GameStateBuilder(config, 2).Place(0, 0, 22).Place(0, 1, 19).Place(1, 0, 9).Place(1, 1, 9).Build();
+                _scriptedRolls = new[] { 3, 4, 4, 6, 1, 6, 5, 2 };
+                _devShots = true;
+                System.IO.Directory.CreateDirectory("Logs/shots");
+                StartMatch();
+            }
+            else if (PlayerPrefs.GetString(ScenarioPrefKey, "") == "tutorial")
+            {
+                // Plays every lesson by itself and saves a screenshot of each to Logs/shots.
+                PlayerPrefs.DeleteKey(ScenarioPrefKey);
+                _devShots = true;
+                _tutorialAuto = true;
+                System.IO.Directory.CreateDirectory("Logs/shots");
+                StartTutorial();
             }
             else if (PlayerPrefs.HasKey(ScriptedRollsPrefKey))
             {
@@ -140,11 +247,8 @@ namespace Game.Presentation.Greybox
                 _menuSeats[1] = SeatKind.Bot;
                 StartMatch();
             }
-#endif
         }
 
-#if UNITY_EDITOR
-        // Editor-only: lets a play session be checked afterwards without watching it.
         private static void DevLog(string line, bool reset = false)
         {
             try
@@ -165,15 +269,38 @@ namespace Game.Presentation.Greybox
         }
 #endif
 
+        /// <summary>Saves a screenshot in editor play tests; does nothing otherwise.</summary>
+        private IEnumerator Shot(string name)
+        {
+            if (!_devShots) yield break;
+            // Not WaitForEndOfFrame: that never resumes while the editor's Game view is not being drawn.
+            yield return null;
+            ScreenCapture.CaptureScreenshot("Logs/shots/" + name + ".png");
+            yield return new WaitForSecondsRealtime(0.3f);
+        }
+
         private void Update()
         {
-            FitCamera();
-
             float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 8f);
             for (int i = 0; i < _pulsing.Count; i++)
             {
-                var t = _pulsing[i];
-                if (t != null) t.localScale = _baseScales[t] * pulse;
+                if (_pulsing[i] != null) _pulsing[i].localScale = Vector3.one * pulse;
+            }
+
+            if (_rollButton != null)
+            {
+                float s = _rollButton.interactable ? 1f + 0.04f * Mathf.Sin(Time.unscaledTime * 6f) : 1f;
+                _rollButton.transform.localScale = new Vector3(s, s, 1f);
+            }
+
+            if (_ambassador != null)
+            {
+                // Idle breathing plus a decaying bounce when something happens at the checkpoint.
+                _ambassadorKick = Mathf.MoveTowards(_ambassadorKick, 0f, Time.deltaTime * 1.6f);
+                float breathe = 1f + 0.03f * Mathf.Sin(Time.time * 2f);
+                float bounce = _ambassadorKick * Mathf.Abs(Mathf.Sin(Time.time * 14f));
+                _ambassador.localScale = new Vector3(1.9f, 1.9f * breathe, 1.9f);
+                _ambassador.localPosition = new Vector3(_ambassador.localPosition.x, bounce * 0.5f, _ambassador.localPosition.z);
             }
         }
 
@@ -183,22 +310,6 @@ namespace Game.Presentation.Greybox
 #if UNITY_EDITOR
             Application.logMessageReceived -= OnLogMessage;
 #endif
-        }
-
-        // ------------------------------------------------------------------ camera
-
-        private void FitCamera()
-        {
-            const float tilt = 62f;
-            _camera.orthographic = true;
-            _camera.transform.rotation = Quaternion.Euler(tilt, 0f, 0f);
-            _camera.transform.position = ClassicBoardLayout.Center - _camera.transform.forward * 30f;
-            _camera.nearClipPlane = 0.1f;
-            _camera.farClipPlane = 100f;
-
-            float vertical = ClassicBoardLayout.Depth * 0.5f * Mathf.Sin(tilt * Mathf.Deg2Rad) * 1.3f;
-            float horizontal = ClassicBoardLayout.Width * 0.5f / Mathf.Max(0.1f, _camera.aspect);
-            _camera.orthographicSize = Mathf.Max(vertical, horizontal);
         }
 
         // ------------------------------------------------------------------ board
@@ -228,8 +339,8 @@ namespace Game.Presentation.Greybox
             float u = ClassicBoardLayout.Unit;
             var centre = ClassicBoardLayout.Center;
 
-            Place(_kit.Spawn(ClassicKit.Slab, root, Theme.Slab, 0.35f), new Vector3(centre.x, 0f, centre.z));
-            Place(_kit.Spawn(ClassicKit.SlabRim, root, Theme.Rim, 0.6f), new Vector3(centre.x, 0f, centre.z));
+            _kit.Spawn(ClassicKit.Slab, root, Theme.Slab, 0.35f).transform.position = new Vector3(centre.x, 0f, centre.z);
+            _kit.Spawn(ClassicKit.SlabRim, root, Theme.Rim, 0.6f).transform.position = new Vector3(centre.x, 0f, centre.z);
 
             for (int space = 1; space < ClassicBoardLayout.SpaceCount; space++)
             {
@@ -260,7 +371,7 @@ namespace Game.Presentation.Greybox
                 var top = new GameObject("Top").transform;
                 top.SetParent(holder.transform, false);
                 _kit.Spawn(ClassicKit.Tile, top, checkpoint ? Theme.CheckpointTile : Theme.Tile, 0.4f);
-                WorldLabel(top, space.ToString(), position + Vector3.up * (TileTop + 0.006f), 0.06f, Theme.Ink);
+                var label = WorldLabel(top, space.ToString(), position + Vector3.up * (TileTop + 0.006f), 0.06f, Theme.Ink);
 
                 var collider = holder.AddComponent<BoxCollider>();
                 collider.center = new Vector3(0f, TileTop * 0.5f, 0f);
@@ -268,7 +379,7 @@ namespace Game.Presentation.Greybox
                 _tapTargets[collider] = new TapTarget { Kind = TapKind.Space, Index = space };
 
                 var tile = holder.AddComponent<TileView>();
-                tile.Setup(space, top);
+                tile.Setup(space, top, label);
                 _tiles[space] = tile;
             }
 
@@ -278,29 +389,33 @@ namespace Game.Presentation.Greybox
                 home.name = "Home " + (player + 1);
                 home.transform.position = ClassicBoardLayout.HomeCenter(player);
                 _tapTargets[ClassicKit.AddCollider(home)] = new TapTarget { Kind = TapKind.Home, Player = player };
-                WorldLabel(root, "P" + (player + 1), ClassicBoardLayout.HomeCenter(player) + new Vector3(0f, 0.01f, -0.8f * u), 0.035f, Color.white);
 
                 var finished = _kit.Spawn(ClassicKit.HomePad, root, PlayerColors[player] * 0.4f, 0.3f);
                 finished.name = "Finished " + (player + 1);
                 finished.transform.position = ClassicBoardLayout.FinishedSlot(player, 0) + new Vector3(0.22f * u, 0f, -0.22f * u);
             }
 
-            Place(_kit.Spawn(ClassicKit.Gate, root, Theme.Gate, 0.6f), ClassicBoardLayout.GatePosition);
+            _kit.Spawn(ClassicKit.Gate, root, Theme.Gate, 0.6f).transform.position = ClassicBoardLayout.GatePosition;
 
-            _die = BuildDie(root, "Die", new Vector3(4.15f * u, 0f, 0.05f * u), Theme.DieBody, Theme.DiePips);
-            _checkpointDie = BuildDie(root, "Checkpoint Die", new Vector3(3.45f * u, 0f, 6.4f * u), Theme.CheckpointDieBody, Theme.CheckpointDiePips);
+            // The Ambassador guards the checkpoint: a larger, dark pawn under the gate.
+            var ambassador = _kit.Spawn(ClassicKit.Pawn, root, Theme.CheckpointDieBody, 0.8f);
+            ambassador.name = "Ambassador";
+            ambassador.transform.position = ClassicBoardLayout.GatePosition;
+            var crest = _kit.Spawn(ClassicKit.EmblemPrefix + "1", ambassador.transform, Theme.CheckpointDiePips, 0.7f);
+            crest.transform.localPosition = new Vector3(0f, ClassicKit.PawnHeight - 0.004f, 0f);
+            crest.transform.localScale = Vector3.one * 1.5f;
+            _ambassador = ambassador.transform;
+
+            _dieHome = new Vector3(4.15f * u, ClassicKit.DieSize * 0.5f, 0.05f * u);
+            _die = BuildDie(root, "Die", _dieHome, Theme.DieBody, Theme.DiePips);
+            _checkpointDie = BuildDie(root, "Checkpoint Die", new Vector3(3.3f * u, ClassicKit.DieSize * 0.5f, 6.4f * u), Theme.CheckpointDieBody, Theme.CheckpointDiePips);
         }
 
-        private static void Place(GameObject part, Vector3 position)
-        {
-            part.transform.position = position;
-        }
-
-        private DieView BuildDie(Transform parent, string name, Vector3 ground, Color body, Color pips)
+        private DieView BuildDie(Transform parent, string name, Vector3 position, Color body, Color pips)
         {
             var die = new GameObject(name);
             die.transform.SetParent(parent, false);
-            die.transform.position = ground + Vector3.up * (ClassicKit.DieSize * 0.5f);
+            die.transform.localPosition = position;
             _kit.Spawn(ClassicKit.DieBody, die.transform, body, 0.75f);
             var pipsObject = _kit.Spawn(ClassicKit.DiePips, die.transform, pips, 0.5f);
             var view = die.AddComponent<DieView>();
@@ -309,9 +424,7 @@ namespace Game.Presentation.Greybox
             return view;
         }
 
-
-
-        private void WorldLabel(Transform parent, string text, Vector3 position, float characterSize, Color color)
+        private Renderer WorldLabel(Transform parent, string text, Vector3 position, float characterSize, Color color)
         {
             var go = new GameObject("Label " + text);
             go.transform.SetParent(parent, false);
@@ -326,176 +439,262 @@ namespace Game.Presentation.Greybox
             mesh.anchor = TextAnchor.MiddleCenter;
             mesh.alignment = TextAlignment.Center;
             mesh.color = color;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = font.material;
+            return renderer;
         }
 
-        // ------------------------------------------------------------------ UI
+        // ------------------------------------------------------------------ interface
 
         private void BuildHud()
         {
             _ui = new GreyboxUi();
             var root = _ui.SafeRoot;
 
-            _bannerBack = _ui.Box("Banner", root, GreyboxUi.Top, new Vector2(0f, 0f), new Vector2(1080f, 120f), Color.gray);
-            _banner = _ui.Label("Banner Text", _bannerBack.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(1040f, 120f), 42, TextAnchor.MiddleCenter, Color.white);
-            _logText = _ui.Label("Log", root, GreyboxUi.Top, new Vector2(0f, -125f), new Vector2(1040f, 110f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
+            // Player chips across the top: who is playing, whose turn it is, and how far along they are.
+            for (int i = 0; i < 4; i++)
+            {
+                _chipOutline[i] = _ui.Panel("Chip Outline " + i, root, GreyboxUi.Top, Vector2.zero, new Vector2(258f, 112f), Color.white);
+                _chipBack[i] = _ui.Panel("Chip " + i, _chipOutline[i].transform, GreyboxUi.Middle, Vector2.zero, new Vector2(246f, 100f), PlayerColors[i]);
+                _chipName[i] = _ui.Label("Name", _chipBack[i].transform, GreyboxUi.Top, new Vector2(0f, -8f), new Vector2(236f, 44f), 32, TextAnchor.MiddleCenter, Color.white, true);
+                _chipInfo[i] = _ui.Label("Info", _chipBack[i].transform, GreyboxUi.Bottom, new Vector2(0f, 10f), new Vector2(240f, 34f), 20, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.9f));
+                _chipInfo[i].horizontalOverflow = HorizontalWrapMode.Overflow;
+            }
 
-            _status = _ui.Label("Status", root, GreyboxUi.BottomLeft, new Vector2(16f, 16f), new Vector2(330f, 200f), 22, TextAnchor.LowerLeft, Color.white);
-            _status.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _toastBack = _ui.Panel("Toast", root, GreyboxUi.Top, new Vector2(0f, -128f), new Vector2(1020f, 96f), PanelColor);
+            _toast = _ui.Label("Toast Text", _toastBack.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(980f, 90f), 34, TextAnchor.MiddleCenter, Color.white, true);
+            _previous = _ui.Label("Previous", root, GreyboxUi.Top, new Vector2(0f, -230f), new Vector2(1000f, 36f), 24, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.55f));
 
-            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(40f, 130f), new Vector2(400f, 40f), 28, TextAnchor.MiddleCenter, Color.white);
-            _rollButton = _ui.MakeButton("Roll", root, GreyboxUi.Bottom, new Vector2(40f, 20f), new Vector2(300f, 100f), "ROLL", 46, new Color(0.15f, 0.6f, 0.3f), () => _rollTapped = true, out _rollLabel);
+            _rollButton = _ui.CircleButton("Roll", root, GreyboxUi.Bottom, new Vector2(0f, 24f), 230f, "", 44, GoColor, () => _rollTapped = true, out _rollLabel);
+            _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 262f), new Vector2(700f, 40f), 28, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f));
 
-            _ui.MakeButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-20f, 20f), new Vector2(180f, 80f), "Speed x1", 28, new Color(0.25f, 0.25f, 0.3f), ToggleSpeed, out _speedLabel);
-            Text menuLabel;
-            _ui.MakeButton("Menu", root, GreyboxUi.BottomRight, new Vector2(-20f, 110f), new Vector2(180f, 80f), "Menu", 28, new Color(0.25f, 0.25f, 0.3f), ShowMenu, out menuLabel);
+            _ui.CircleButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 110f, "x1", 32, ButtonColor, ToggleSpeed, out _speedLabel);
+            _ui.CircleButton("Menu", root, GreyboxUi.BottomLeft, new Vector2(24f, 24f), 110f, "II", 32, ButtonColor, ShowMenu, out _menuButtonLabel);
 
-            SetRollButton(false, "ROLL");
+            // Tutorial instructions sit under the message bar, clear of the board and the duel panel.
+            var lesson = _ui.Panel("Lesson", root, GreyboxUi.Top, new Vector2(0f, -232f), new Vector2(1020f, 200f), new Color(0.10f, 0.14f, 0.30f, 0.96f));
+            _lessonPanel = lesson.gameObject;
+            _lessonText = _ui.Label("Text", lesson.transform, GreyboxUi.Middle, new Vector2(-120f, 0f), new Vector2(740f, 180f), 28, TextAnchor.MiddleLeft, Color.white);
+            _lessonNext = _ui.MakeButton("Next", lesson.transform, GreyboxUi.Middle, new Vector2(385f, 34f), new Vector2(210f, 86f), "", 32, GoColor, () => _nextTapped = true, out _lessonNextLabel);
+            _ui.MakeButton("Skip", lesson.transform, GreyboxUi.Middle, new Vector2(385f, -56f), new Vector2(210f, 60f), "", 24, ButtonColor, ShowMenu, out _lessonSkipLabel);
+            _lessonPanel.SetActive(false);
+
+            SetRollButton(false, "roll");
+        }
+
+        private void BuildDuelPanel()
+        {
+            _duelBack = _ui.Panel("Duel Panel", _ui.SafeRoot, GreyboxUi.Bottom, new Vector2(0f, 320f), new Vector2(900f, 330f), PanelColor);
+            _duelPanel = _duelBack.gameObject;
+            var t = _duelBack.transform;
+            _duelTitle = _ui.Label("Title", t, GreyboxUi.Top, new Vector2(0f, -14f), new Vector2(860f, 50f), 36, TextAnchor.MiddleCenter, Theme.Rim, true);
+
+            var left = _ui.Panel("Checkpoint Side", t, GreyboxUi.Middle, new Vector2(-215f, -5f), new Vector2(360f, 170f), new Color(0.10f, 0.11f, 0.16f));
+            _duelCheckpointLabel = _ui.Label("Label", left.transform, GreyboxUi.Top, new Vector2(0f, -8f), new Vector2(340f, 36f), 26, TextAnchor.MiddleCenter, Theme.Rim);
+            _duelCheckpointValue = _ui.Label("Value", left.transform, GreyboxUi.Middle, new Vector2(0f, -18f), new Vector2(340f, 110f), 96, TextAnchor.MiddleCenter, Theme.Rim, true);
+
+            var right = _ui.Panel("Player Side", t, GreyboxUi.Middle, new Vector2(215f, -5f), new Vector2(360f, 170f), Color.gray);
+            _duelPlayerLabel = _ui.Label("Label", right.transform, GreyboxUi.Top, new Vector2(0f, -8f), new Vector2(340f, 36f), 26, TextAnchor.MiddleCenter, Color.white);
+            _duelPlayerValue = _ui.Label("Value", right.transform, GreyboxUi.Middle, new Vector2(0f, -18f), new Vector2(340f, 110f), 96, TextAnchor.MiddleCenter, Color.white, true);
+
+            var versus = _ui.Label("VS", t, GreyboxUi.Middle, new Vector2(0f, -5f), new Vector2(70f, 60f), 34, TextAnchor.MiddleCenter, Color.white, true);
+            versus.text = "VS";
+            _duelHint = _ui.Label("Hint", t, GreyboxUi.Bottom, new Vector2(0f, 12f), new Vector2(860f, 44f), 30, TextAnchor.MiddleCenter, Color.white, true);
+            _duelPanel.SetActive(false);
         }
 
         private void BuildMenu()
         {
-            var panel = _ui.FullScreenPanel("Menu Panel", new Color(0.04f, 0.05f, 0.09f, 0.94f));
+            var panel = _ui.FullScreenPanel("Menu Panel", new Color(0.03f, 0.04f, 0.08f, 0.96f));
             _menuPanel = panel.gameObject;
             var t = panel.transform;
-            var buttonColor = new Color(0.2f, 0.25f, 0.4f);
+            var size = new Vector2(640f, 96f);
 
-            var title = _ui.Label("Title", t, GreyboxUi.Middle, new Vector2(0f, 640f), new Vector2(1000f, 90f), 64, TextAnchor.MiddleCenter, Color.white);
+            var title = _ui.Label("Title", t, GreyboxUi.Middle, new Vector2(0f, 700f), new Vector2(1000f, 100f), 76, TextAnchor.MiddleCenter, Theme.Rim, true);
             title.text = "PROJECT 25";
-            var sub = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 560f), new Vector2(1000f, 50f), 30, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
-            sub.text = "Classic rules - greybox prototype";
+            _subtitle = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 620f), new Vector2(1000f, 50f), 30, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
 
-            _ui.MakeButton("Players", t, GreyboxUi.Middle, new Vector2(0f, 420f), new Vector2(620f, 100f), "", 40, buttonColor, CyclePlayers, out _playersLabel);
+            _ui.MakeButton("Language", t, GreyboxUi.Middle, new Vector2(0f, 500f), size, "", 36, ButtonColor, ToggleLanguage, out _languageLabel);
+            _ui.MakeButton("Players", t, GreyboxUi.Middle, new Vector2(0f, 385f), size, "", 38, ButtonColor, CyclePlayers, out _playersLabel);
             for (int i = 0; i < 4; i++)
             {
                 int seat = i;
-                _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 300f - i * 110f), new Vector2(620f, 100f), "", 38, PlayerColors[i] * 0.7f, () => ToggleSeat(seat), out _seatLabels[i]);
+                _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 270f - i * 108f), size, "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
             }
-            _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -160f), new Vector2(620f, 100f), "", 38, buttonColor, TogglePawns, out _pawnsLabel);
-
-            Text startLabel;
-            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -320f), new Vector2(620f, 130f), "START", 56, new Color(0.15f, 0.6f, 0.3f), StartMatch, out startLabel);
-
-            var help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -600f), new Vector2(980f, 360f), 28, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
-            help.text = "Roll a 6 to bring a pawn out. A 6 always rolls again.\n"
-                + "Land on a single opponent to send it home. Two or more of your pawns make a tower:\n"
-                + "opponents need a 6 to pass it and can never land on it.\n"
-                + "Reach 25 exactly, then roll higher than the checkpoint. First to pass all pawns wins.\n"
-                + "Tap a highlighted pawn (or its destination) to move.";
-            RefreshMenu();
+            _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -170f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
+            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -330f), new Vector2(640f, 140f), "", 60, GoColor, StartFromMenu, out _startLabel);
+            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -470f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
+            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -740f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
         }
 
         private void BuildGameOver()
         {
-            var panel = _ui.FullScreenPanel("Game Over Panel", new Color(0.04f, 0.05f, 0.09f, 0.9f));
+            var panel = _ui.FullScreenPanel("Game Over Panel", new Color(0.03f, 0.04f, 0.08f, 0.9f));
             _gameOverPanel = panel.gameObject;
-            _gameOverText = _ui.Label("Result", panel.transform, GreyboxUi.Middle, new Vector2(0f, 200f), new Vector2(1000f, 500f), 48, TextAnchor.MiddleCenter, Color.white);
-            Text label;
-            _ui.MakeButton("Again", panel.transform, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(620f, 130f), "NEW GAME", 52, new Color(0.15f, 0.6f, 0.3f), ShowMenu, out label);
+            _gameOverText = _ui.Label("Result", panel.transform, GreyboxUi.Middle, new Vector2(0f, 200f), new Vector2(1000f, 500f), 56, TextAnchor.MiddleCenter, Color.white, true);
+            _ui.MakeButton("Again", panel.transform, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(640f, 140f), "", 52, GoColor, ShowMenu, out _newGameLabel);
             _gameOverPanel.SetActive(false);
         }
 
-        private void RefreshMenu()
+        /// <summary>Re-applies every piece of text that does not change during play. Called when the language changes.</summary>
+        private void RefreshTexts()
         {
-            _playersLabel.text = "Players: " + _menuPlayers;
-            _pawnsLabel.text = "Pawns each: " + _menuPawns + (_menuPawns == 4 ? " (Classic)" : " (quick test)");
+            _subtitle.text = Loc.T("subtitle");
+            _languageLabel.text = Loc.T("language", Loc.LanguageName);
+            _playersLabel.text = Loc.T("players", _menuPlayers);
+            _pawnsLabel.text = Loc.T(_menuPawns == 4 ? "pawns_classic" : "pawns_quick", _menuPawns);
+            _startLabel.text = Loc.T("start");
+            _howToLabel.text = Loc.T("how_to_play");
+            _lessonSkipLabel.text = Loc.T("skip");
+            _newGameLabel.text = Loc.T("new_game");
+            _help.text = Loc.T("help");
+            _duelTitle.text = Loc.T("duel_title");
+            _duelCheckpointLabel.text = Loc.T("duel_cp");
             for (int i = 0; i < 4; i++)
             {
                 bool inPlay = i < _menuPlayers;
                 _seatButtons[i].interactable = inPlay;
-                _seatLabels[i].text = PlayerNames[i] + ": " + (inPlay ? (_menuSeats[i] == SeatKind.Human ? "Human" : "Bot") : "not playing");
+                string key = !inPlay ? "seat_out" : (_menuSeats[i] == SeatKind.Human ? "seat_human" : "seat_bot");
+                _seatLabels[i].text = Loc.T(key, PlayerName(i));
             }
+            if (!_rollButton.interactable) _rollLabel.text = Loc.T("roll");
+            RefreshStatus();
+        }
+
+        private void ToggleLanguage()
+        {
+            Loc.ToggleLanguage();
+            RefreshTexts();
         }
 
         private void CyclePlayers()
         {
             _menuPlayers = _menuPlayers >= 4 ? 2 : _menuPlayers + 1;
-            RefreshMenu();
+            RefreshTexts();
         }
 
         private void ToggleSeat(int seat)
         {
             _menuSeats[seat] = _menuSeats[seat] == SeatKind.Human ? SeatKind.Bot : SeatKind.Human;
-            RefreshMenu();
+            RefreshTexts();
         }
 
         private void TogglePawns()
         {
             _menuPawns = _menuPawns == 4 ? 2 : 4;
-            RefreshMenu();
+            RefreshTexts();
         }
 
         private void ToggleSpeed()
         {
             _fast = !_fast;
             Time.timeScale = _fast ? 4f : 1f;
-            _speedLabel.text = _fast ? "Speed x4" : "Speed x1";
+            _speedLabel.text = _fast ? "x4" : "x1";
         }
 
         private void ShowMenu()
         {
             StopAllCoroutines();
             ClearHighlights();
-            SetRollButton(false, "ROLL");
+            LeaveDuelInstantly();
+            SetRollButton(false, "roll");
+            _tutorial = false;
+            _lessonPanel.SetActive(false);
+            _previous.gameObject.SetActive(true);
             Time.timeScale = _fast ? 4f : 1f;
             _gameOverPanel.SetActive(false);
             _menuPanel.SetActive(true);
         }
 
-        private void SetRollButton(bool enabled, string label)
+        private void SetRollButton(bool enabled, string labelKey)
         {
             _rollButton.interactable = enabled;
-            _rollLabel.text = label;
-            _rollButton.targetGraphic.color = enabled ? new Color(0.15f, 0.6f, 0.3f) : new Color(0.25f, 0.25f, 0.28f);
+            _rollLabel.text = Loc.T(labelKey);
+            Color color = GoColor;
+            if (enabled && _match != null) color = PlayerColors[_match.State.ActivePlayer];
+            _rollButton.targetGraphic.color = enabled ? color : new Color(0.22f, 0.23f, 0.28f);
         }
 
         private void Say(string message)
         {
-            _banner.text = message;
-            _log.Add(message);
-            if (_log.Count > 3) _log.RemoveAt(0);
-            _logText.text = string.Join("\n", _log);
+            if (_toast.text.Length > 0 && _toast.text != message) _previous.text = _toast.text;
+            _toast.text = message;
         }
 
         private void RefreshStatus()
         {
-            if (_match == null) return;
-            var s = _match.State;
-            var sb = new System.Text.StringBuilder();
-            for (int p = 0; p < s.PlayerCount; p++)
+            int players = _match != null ? _match.State.PlayerCount : _menuPlayers;
+            float width = 264f;
+            for (int p = 0; p < 4; p++)
             {
-                sb.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(PlayerColors[p])).Append('>');
-                sb.Append(p == s.ActivePlayer ? "> " : "  ");
-                sb.Append(PlayerNames[p]).Append(_match.IsHuman(p) ? "" : " bot").Append("</color>");
-                sb.Append("  ").Append(s.CountWithStatus(p, PawnStatus.Home)).Append(" home");
-                sb.Append(" · ").Append(s.CountWithStatus(p, PawnStatus.OnRoute) + s.CountWithStatus(p, PawnStatus.AtCheckpoint)).Append(" out");
-                sb.Append(" · ").Append(s.CountWithStatus(p, PawnStatus.Completed)).Append(" done\n");
+                bool shown = p < players;
+                _chipOutline[p].gameObject.SetActive(shown);
+                if (!shown) continue;
+
+                var rect = (RectTransform)_chipOutline[p].transform;
+                rect.anchoredPosition = new Vector2((p - (players - 1) * 0.5f) * width, -8f);
+
+                bool active = _match != null && _match.State.Phase != TurnPhase.Finished && _match.State.ActivePlayer == p;
+                _chipOutline[p].color = active ? Color.white : new Color(1f, 1f, 1f, 0f);
+                _chipBack[p].color = active ? PlayerColors[p] : PlayerColors[p] * 0.55f;
+                bool bot = _match != null ? !_match.IsHuman(p) : _menuSeats[p] == SeatKind.Bot;
+                _chipName[p].text = PlayerName(p) + (bot ? "  <size=18>" + Loc.T("bot") + "</size>" : "");
+
+                if (_match != null)
+                {
+                    var s = _match.State;
+                    _chipInfo[p].text = Loc.T("status",
+                        s.CountWithStatus(p, PawnStatus.Home),
+                        s.CountWithStatus(p, PawnStatus.OnRoute) + s.CountWithStatus(p, PawnStatus.AtCheckpoint),
+                        s.CountWithStatus(p, PawnStatus.Completed));
+                }
+                else
+                {
+                    _chipInfo[p].text = "";
+                }
             }
-            _status.text = sb.ToString();
-            _bannerBack.color = s.Phase == TurnPhase.Finished ? Color.gray : PlayerColors[s.ActivePlayer] * 0.8f;
         }
 
         // ------------------------------------------------------------------ match flow
 
+        private void StartFromMenu()
+        {
+            _tutorial = false;
+            _lessonPanel.SetActive(false);
+            _previous.gameObject.SetActive(true);
+            StartMatch();
+        }
+
         private void StartMatch()
+        {
+            var seats = new SeatKind[_menuPlayers];
+            Array.Copy(_menuSeats, seats, _menuPlayers);
+            BeginMatch(_menuPawns, seats);
+        }
+
+        private void BeginMatch(int pawnsEach, SeatKind[] seats)
         {
             StopAllCoroutines();
             ClearHighlights();
+            LeaveDuelInstantly();
             _menuPanel.SetActive(false);
             _gameOverPanel.SetActive(false);
-            _log.Clear();
+            _toast.text = "";
+            _previous.text = "";
 
             var config = RulesetConfig.ClassicV1();
-            config.PawnsPerPlayer = _menuPawns;
-            var seats = new SeatKind[_menuPlayers];
-            Array.Copy(_menuSeats, seats, _menuPlayers);
+            config.PawnsPerPlayer = pawnsEach;
+
             IRandomSource dice = new SeededRandom((ulong)DateTime.UtcNow.Ticks);
+            _scriptedDice = null;
             if (_scriptedRolls != null)
             {
-                dice = new ScriptedThenRandomDice(_scriptedRolls, dice);
+                _scriptedDice = new ScriptedThenRandomDice(_scriptedRolls, dice);
+                dice = _scriptedDice;
                 _scriptedRolls = null;
             }
-            _match = new LocalMatch(config, seats, dice);
+            _match = new LocalMatch(config, seats, dice, _scenarioState);
+            _scenarioState = null;
 
             BuildPawns();
             _dieCaption.text = "";
@@ -509,7 +708,6 @@ namespace Game.Presentation.Greybox
             if (_pawnRoot != null) Destroy(_pawnRoot.gameObject);
             foreach (var c in _pawnColliders) _tapTargets.Remove(c);
             _pawnColliders.Clear();
-            _baseScales.Clear();
 
             _pawnRoot = new GameObject("Pawns").transform;
             var s = _match.State;
@@ -519,7 +717,7 @@ namespace Game.Presentation.Greybox
                 for (int i = 0; i < s.PawnsPerPlayer; i++)
                 {
                     var go = _kit.Spawn(ClassicKit.Pawn, _pawnRoot, PlayerColors[p], 0.8f);
-                    go.name = PlayerNames[p] + " pawn " + (i + 1);
+                    go.name = "Pawn " + (p + 1) + "-" + (i + 1);
                     // A different emblem per player so identity never depends on colour alone.
                     var emblem = _kit.Spawn(ClassicKit.EmblemPrefix + p, go.transform, Theme.Emblem, 0.5f);
                     emblem.transform.localPosition = new Vector3(0f, ClassicKit.PawnHeight - 0.004f, 0f);
@@ -528,7 +726,6 @@ namespace Game.Presentation.Greybox
                     var collider = ClassicKit.AddCollider(go);
                     _tapTargets[collider] = new TapTarget { Kind = TapKind.Pawn, Player = p, Index = i };
                     _pawnColliders.Add(collider);
-                    _baseScales[go.transform] = Vector3.one;
                     _pawns[p, i] = go;
                 }
             }
@@ -536,33 +733,38 @@ namespace Game.Presentation.Greybox
 
         private IEnumerator RunMatch()
         {
-            Say(PlayerNames[0] + " starts");
+            Say(Loc.T("starts", PlayerName(_match.State.ActivePlayer)));
+            yield return Shot("01-start");
+
             while (_match.State.Phase != TurnPhase.Finished)
             {
                 var s = _match.State;
                 int player = s.ActivePlayer;
                 bool human = _match.IsHuman(player);
-                string name = PlayerNames[player];
+                string name = PlayerName(player);
                 RefreshStatus();
 
                 switch (s.Phase)
                 {
                     case TurnPhase.AwaitingRoll:
-                        Say(name + (human ? ": tap ROLL" : " is rolling"));
-                        yield return WaitForRoll(human, "ROLL");
-                        yield return DoRoll(name + " rolled", PlayerColors[player]);
+                        Say(Loc.T(human ? "tap_roll" : "is_rolling", name));
+                        yield return WaitForRoll(human, "roll");
+                        yield return DoRoll(name);
                         break;
 
                     case TurnPhase.AwaitingCheckpointRoll:
-                        Say("The checkpoint rolls first");
-                        yield return Wait(0.7f);
-                        yield return DoRoll("Checkpoint rolled", Color.black);
+                        Say(Loc.T("cp_first"));
+                        _duelHint.text = Loc.T("duel_wait");
+                        yield return Wait(0.8f);
+                        yield return DoRoll(Loc.T("duel_cp"));
                         break;
 
                     case TurnPhase.AwaitingDuelRoll:
-                        Say(name + " must beat " + s.CheckpointRoll + (human ? ": tap DUEL ROLL" : ""));
-                        yield return WaitForRoll(human, "DUEL ROLL");
-                        yield return DoRoll(name + " duel roll", PlayerColors[player]);
+                        Say(Loc.T("must_beat", name, s.CheckpointRoll));
+                        _duelHint.text = Loc.T("duel_need", s.CheckpointRoll);
+                        _duelPlayerValue.text = "?";
+                        yield return WaitForRoll(human, "duel_roll");
+                        yield return DoRoll(name);
                         break;
 
                     case TurnPhase.AwaitingAction:
@@ -571,7 +773,7 @@ namespace Game.Presentation.Greybox
                         if (!human)
                         {
                             yield return Wait(0.35f);
-                            chosen = _match.BotChoice(legal);
+                            chosen = _tutorial ? TutorialAutoChoice(legal) : _match.BotChoice(legal);
                         }
                         else if (IsSingleChoice(legal))
                         {
@@ -581,7 +783,7 @@ namespace Game.Presentation.Greybox
                         }
                         else
                         {
-                            Say(name + " rolled " + s.CurrentRoll + ": choose a pawn");
+                            Say(Loc.T("choose", name, s.CurrentRoll));
                             ShowHighlights(legal);
                             yield return WaitForChoice(legal);
                             chosen = _choice;
@@ -591,6 +793,11 @@ namespace Game.Presentation.Greybox
                         }
                         ClearHighlights();
                         yield return Play(_match.Act(chosen));
+                        if (_tutorial && !_lessonDone && _scriptedDice != null && _scriptedDice.Remaining == 0)
+                        {
+                            // The lesson's dice are used up and its goal was not reached: wrong choice.
+                            yield return LessonRetry();
+                        }
                         break;
                 }
             }
@@ -613,7 +820,7 @@ namespace Game.Presentation.Greybox
             return new WaitForSeconds(seconds);
         }
 
-        private IEnumerator WaitForRoll(bool human, string label)
+        private IEnumerator WaitForRoll(bool human, string labelKey)
         {
             if (!human)
             {
@@ -622,12 +829,12 @@ namespace Game.Presentation.Greybox
             }
 
             _rollTapped = false;
-            SetRollButton(true, label);
+            SetRollButton(true, labelKey);
             while (!_rollTapped) yield return null;
-            SetRollButton(false, label);
+            SetRollButton(false, "roll");
         }
 
-        private IEnumerator DoRoll(string caption, Color color)
+        private IEnumerator DoRoll(string who)
         {
             var result = _match.Roll();
             int value = 0;
@@ -644,10 +851,9 @@ namespace Game.Presentation.Greybox
             }
 
             // The number is already decided by the match; the die only shows it.
-            _dieCaption.color = Color.white;
-            _dieCaption.text = caption + "...";
+            _dieCaption.text = "";
             if (value > 0) yield return (checkpoint ? _checkpointDie : _die).Roll(value);
-            _dieCaption.text = caption + " " + value;
+            _dieCaption.text = Loc.T("rolled", who, value);
             yield return Wait(0.25f);
             yield return Play(result);
         }
@@ -656,7 +862,7 @@ namespace Game.Presentation.Greybox
         {
             if (!result.Ok)
             {
-                Say("Rejected: " + result.Error);
+                Say(Loc.T("rejected", result.Error));
                 yield return Wait(1f);
                 yield break;
             }
@@ -665,87 +871,249 @@ namespace Game.Presentation.Greybox
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
-                string name = e.Player >= 0 && e.Player < PlayerNames.Length ? PlayerNames[e.Player] : "";
+                string name = e.Player >= 0 && e.Player < 4 ? PlayerName(e.Player) : "";
                 switch (e.Type)
                 {
                     case GameEventType.RollForfeited:
-                        Say(name + " has no legal move with " + e.Value);
+                        Say(Loc.T("no_move", name, e.Value));
                         yield return Wait(0.7f);
                         break;
                     case GameEventType.PawnDeployed:
-                        Say(name + " brings a pawn out");
+                        Say(Loc.T("deploy", name));
                         yield return Hop(e.Player, e.Pawn, 0, e.To);
                         break;
                     case GameEventType.PawnMoved:
                         yield return Hop(e.Player, e.Pawn, e.From, e.To);
                         break;
                     case GameEventType.PawnJumpedGate:
-                        Say(name + " jumps over the tower at the gate");
+                        Say(Loc.T("gate_jump", name));
                         yield return Hop(e.Player, e.Pawn, 0, e.To);
                         break;
                     case GameEventType.PawnWaitingAtGate:
-                        Say("Space 1 is blocked by a tower. " + name + " waits: another 6 jumps over it");
+                        Say(Loc.T("gate_wait", name));
                         yield return Wait(1.1f);
                         break;
                     case GameEventType.PawnCaptured:
-                        Say(PlayerNames[e.Value] + " sends " + name + "'s pawn home");
+                        Say(Loc.T("capture", PlayerName(e.Value), name));
                         yield return Wait(0.35f);
                         break;
                     case GameEventType.TowerFormed:
-                        Say(name + " has a tower of " + e.Value + " on space " + e.From);
+                        Say(Loc.T("tower", name, e.Value, e.From));
                         yield return Wait(0.3f);
                         break;
                     case GameEventType.CheckpointReached:
-                        Say(name + " reaches the checkpoint");
-                        yield return Wait(0.4f);
+                        Say(Loc.T("reach_cp", name));
+                        yield return EnterDuel(e.Player);
+                        break;
+                    case GameEventType.CheckpointRolled:
+                        _duelCheckpointValue.text = e.Value.ToString();
+                        _ambassadorKick = 0.5f;
+                        yield return Shot("02-checkpoint-rolled");
+                        break;
+                    case GameEventType.DuelRolled:
+                        _duelPlayerValue.text = e.Value.ToString();
+                        yield return Wait(0.35f);
                         break;
                     case GameEventType.DuelTied:
-                        Say("Tie on " + e.Value + ": " + name + " rolls again");
-                        yield return Wait(0.6f);
+                        Say(Loc.T("tie", e.Value, name));
+                        yield return FlashDuel(Loc.T("duel_tie"), Theme.Rim);
+                        yield return Shot("03-duel-tie");
+                        yield return Wait(0.5f);
                         break;
                     case GameEventType.DuelWon:
-                        Say(name + " passes the checkpoint");
-                        yield return Wait(0.5f);
+                        Say(Loc.T("duel_won", name));
+                        yield return FlashDuel(Loc.T("duel_pass"), GoColor);
+                        yield return Shot("04-duel-won");
+                        yield return Wait(0.6f);
                         break;
                     case GameEventType.DuelLost:
-                        Say(name + " loses the duel");
-                        yield return Wait(0.5f);
+                        Say(Loc.T("duel_lost", name));
+                        _ambassadorKick = 1f;
                         break;
                     case GameEventType.PawnPenalised:
-                        Say(name + " goes back to " + (e.To > 0 ? "space " + e.To : "home"));
+                        yield return FlashDuel(Loc.T("duel_fail", e.Value), new Color(0.85f, 0.2f, 0.18f));
+                        yield return Shot("05-duel-lost");
+                        yield return Wait(0.6f);
+                        Say(e.To > 0 ? Loc.T("back_to", name, e.To) : Loc.T("back_home", name));
                         break;
                     case GameEventType.ExtraRollGranted:
-                        Say("Six: " + name + " rolls again");
+                        Say(Loc.T("six_again", name));
                         yield return Wait(0.25f);
                         break;
                     case GameEventType.MatchWon:
-                        Say(name + " wins the match");
+                        Say(Loc.T("wins", name));
                         break;
                 }
             }
 
-            yield return SyncPawns(0.25f);
+            // A duel is over as soon as the match no longer waits for a duel roll.
+            var phase = _match.State.Phase;
+            if (_inDuel && phase != TurnPhase.AwaitingCheckpointRoll && phase != TurnPhase.AwaitingDuelRoll)
+            {
+                yield return LeaveDuel();
+            }
+
+            yield return SyncPawns(0.3f);
             UpdateTileOccupancy();
             RefreshStatus();
+
+            if (_tutorial && !_lessonDone)
+            {
+                var goal = Lessons[_lessonIndex].Goal;
+                for (int i = 0; i < events.Count; i++)
+                {
+                    if (events[i].Type == goal)
+                    {
+                        _lessonDone = true;
+                        yield return LessonComplete();
+                        break;
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ tutorial
+
+        private void StartTutorial()
+        {
+            StartLesson(0);
+        }
+
+        private void StartLesson(int index)
+        {
+            _tutorial = true;
+            _lessonIndex = index;
+            _lessonDone = false;
+            var lesson = Lessons[index];
+
+            var config = RulesetConfig.ClassicV1();
+            _scenarioState = lesson.Build(config);
+            _scriptedRolls = (int[])lesson.Rolls.Clone();
+            BeginMatch(config.PawnsPerPlayer, new[] { _tutorialAuto ? SeatKind.Bot : SeatKind.Human, SeatKind.Bot });
+
+            _previous.gameObject.SetActive(false);
+            _lessonText.text = "<b><color=#" + ColorUtility.ToHtmlStringRGB(Theme.Rim) + ">" + Loc.T("tut_step", index + 1, Lessons.Length) + "</color></b>\n" + Loc.T(lesson.TextKey);
+            _lessonNext.gameObject.SetActive(false);
+            _lessonPanel.SetActive(true);
+        }
+
+        private IEnumerator LessonComplete()
+        {
+            SetRollButton(false, "roll");
+            bool last = _lessonIndex == Lessons.Length - 1;
+            _lessonText.text = "<b><color=#" + ColorUtility.ToHtmlStringRGB(Theme.Highlight) + ">" + Loc.T("tut_good") + "</color></b>" + (last ? "\n" + Loc.T("tut_end") : "");
+            _lessonNextLabel.text = Loc.T(last ? "finish" : "next");
+            _lessonNext.gameObject.SetActive(true);
+            yield return Shot("t" + (_lessonIndex + 1) + "-done");
+
+            _nextTapped = false;
+            if (_tutorialAuto) yield return new WaitForSecondsRealtime(1.2f);
+            else while (!_nextTapped) yield return null;
+
+            if (last)
+            {
+#if UNITY_EDITOR
+                DevLog("TUTORIAL FINISHED " + DateTime.Now.ToString("HH:mm:ss"));
+#endif
+                _tutorialAuto = false;
+                ShowMenu();
+            }
+            else
+            {
+                StartLesson(_lessonIndex + 1);
+            }
+        }
+
+        private IEnumerator LessonRetry()
+        {
+            Say(Loc.T("tut_retry"));
+            yield return Wait(1.6f);
+            StartLesson(_lessonIndex);
+        }
+
+        /// <summary>For the automated tutorial run: picks the action that achieves the lesson's goal.</summary>
+        private GameAction TutorialAutoChoice(List<GameAction> legal)
+        {
+            var goal = Lessons[_lessonIndex].Goal;
+            for (int i = 0; i < legal.Count; i++)
+            {
+                var trial = RulesEngine.ApplyAction(_match.State, _match.Config, legal[i]);
+                for (int e = 0; trial.Ok && e < trial.Events.Count; e++)
+                {
+                    if (trial.Events[e].Type == goal) return legal[i];
+                }
+            }
+            return _match.BotChoice(legal);
         }
 
         private void ShowGameOver()
         {
             RefreshStatus();
             var s = _match.State;
-            var sb = new System.Text.StringBuilder();
-            sb.Append(PlayerNames[s.Winner]).Append(" wins!\n\n");
-            sb.Append("<size=30>Movement rolls: ").Append(_match.TotalMovementRolls).Append("\nDice this match:  ");
+            var dice = new System.Text.StringBuilder();
             for (int face = 1; face < _match.MovementRollCounts.Length; face++)
             {
-                sb.Append(face).Append(": ").Append(_match.MovementRollCounts[face]).Append("   ");
+                dice.Append(face).Append(": ").Append(_match.MovementRollCounts[face]).Append("   ");
             }
-            sb.Append("</size>");
-            _gameOverText.text = sb.ToString();
+            _gameOverText.text = "<color=#" + ColorUtility.ToHtmlStringRGB(PlayerColors[s.Winner]) + ">" + Loc.T("wins_title", PlayerName(s.Winner)) + "</color>\n\n<size=30>"
+                + Loc.T("stats", _match.TotalMovementRolls, dice) + "</size>";
             _gameOverPanel.SetActive(true);
 #if UNITY_EDITOR
-            DevLog("MATCH FINISHED " + DateTime.Now.ToString("HH:mm:ss") + " winner=" + PlayerNames[s.Winner] + " rolls=" + _match.TotalMovementRolls + " state=" + GameStateCodec.Encode(s));
+            DevLog("MATCH FINISHED " + DateTime.Now.ToString("HH:mm:ss") + " winner=" + s.Winner + " rolls=" + _match.TotalMovementRolls + " state=" + GameStateCodec.Encode(s));
 #endif
+        }
+
+        // ------------------------------------------------------------------ checkpoint duel
+
+        private IEnumerator EnterDuel(int player)
+        {
+            _inDuel = true;
+            float u = ClassicBoardLayout.Unit;
+            _duelPlayerLabel.text = PlayerName(player);
+            ((Image)_duelPlayerLabel.transform.parent.GetComponent<Image>()).color = PlayerColors[player] * 0.75f;
+            _duelCheckpointValue.text = "?";
+            _duelPlayerValue.text = "?";
+            _duelHint.text = Loc.T("duel_wait");
+            _duelHint.color = Color.white;
+            _duelBack.color = PanelColor;
+            _duelPanel.SetActive(true);
+
+            // Close in on the gate; the player's die comes up to face the checkpoint's.
+            var focus = (ClassicBoardLayout.SpacePosition(ClassicBoardLayout.SpaceCount) + ClassicBoardLayout.GatePosition) * 0.5f + new Vector3(0f, 0f, -0.9f);
+            _director.Focus(focus, 3.1f);
+            _ambassadorKick = 0.6f;
+            yield return _die.MoveRest(new Vector3(0.7f * u, ClassicKit.DieSize * 0.5f, 6.4f * u));
+            yield return Wait(0.3f);
+        }
+
+        private IEnumerator FlashDuel(string message, Color color)
+        {
+            _duelHint.text = message;
+            _duelHint.color = Color.white;
+            _duelBack.color = new Color(color.r * 0.55f, color.g * 0.55f, color.b * 0.55f, 0.95f);
+            _ambassadorKick = Mathf.Max(_ambassadorKick, 0.7f);
+            yield return Wait(0.35f);
+        }
+
+        private IEnumerator LeaveDuel()
+        {
+            yield return Wait(0.4f);
+            _inDuel = false;
+            _duelPanel.SetActive(false);
+            _director.Release();
+            yield return _die.MoveRest(_dieHome);
+        }
+
+        private void LeaveDuelInstantly()
+        {
+            _inDuel = false;
+            if (_duelPanel != null) _duelPanel.SetActive(false);
+            if (_director != null) _director.Release();
+            if (_die != null)
+            {
+                _die.RestPosition = _dieHome;
+                _die.transform.localPosition = _dieHome;
+            }
         }
 
         // ------------------------------------------------------------------ pawns
@@ -791,6 +1159,7 @@ namespace Game.Presentation.Greybox
         {
             var t = _pawns[player, pawn].transform;
             var s = _match.State;
+            UpdateTileOccupancy();
             for (int space = Mathf.Max(from, 0) + 1; space <= to; space++)
             {
                 var target = ClassicBoardLayout.SpacePosition(space) + Vector3.up * (TileTop + OthersOnSpace(s, space, player, pawn) * ClassicKit.PawnHeight);
@@ -808,6 +1177,11 @@ namespace Game.Presentation.Greybox
             {
                 bool occupied = false;
                 for (int p = 0; p < s.PlayerCount && !occupied; p++) occupied = s.CountAt(p, space) > 0;
+                // A pawn in its duel stands on the checkpoint space without being "on the route".
+                if (!occupied && space == _tiles.Length - 1 && s.Phase != TurnPhase.Finished)
+                {
+                    occupied = s.DuelPawn >= 0;
+                }
                 _tiles[space].SetOccupied(occupied);
             }
         }
@@ -903,7 +1277,7 @@ namespace Game.Presentation.Greybox
             _markers.Clear();
             for (int i = 0; i < _pulsing.Count; i++)
             {
-                if (_pulsing[i] != null) _pulsing[i].localScale = _baseScales[_pulsing[i]];
+                if (_pulsing[i] != null) _pulsing[i].localScale = Vector3.one;
             }
             _pulsing.Clear();
         }
@@ -970,13 +1344,13 @@ namespace Game.Presentation.Greybox
         {
             switch (reason)
             {
-                case MoveBlock.NeedsDeployRoll: return "That pawn needs a 6 to leave home";
-                case MoveBlock.EntryBlockedByTower: return "Space 1 is blocked by a tower";
-                case MoveBlock.WouldOvershoot: return "That pawn needs the exact number to reach 25";
-                case MoveBlock.CrossesOpposingTower: return "A tower is in the way: only a 6 can pass it";
-                case MoveBlock.LandsOnOpposingTower: return "You cannot land on a tower";
-                case MoveBlock.PawnCompleted: return "That pawn has already finished";
-                default: return "That pawn cannot move";
+                case MoveBlock.NeedsDeployRoll: return Loc.T("block_deploy");
+                case MoveBlock.EntryBlockedByTower: return Loc.T("block_entry");
+                case MoveBlock.WouldOvershoot: return Loc.T("block_overshoot");
+                case MoveBlock.CrossesOpposingTower: return Loc.T("block_cross");
+                case MoveBlock.LandsOnOpposingTower: return Loc.T("block_land");
+                case MoveBlock.PawnCompleted: return Loc.T("block_done");
+                default: return Loc.T("block_other");
             }
         }
     }

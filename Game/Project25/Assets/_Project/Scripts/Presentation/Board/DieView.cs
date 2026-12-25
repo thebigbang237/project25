@@ -67,6 +67,29 @@ namespace Game.Presentation.Board
             FacesReadFromMesh = true;
         }
 
+        /// <summary>Where the die sits when it is not in the air (local position).</summary>
+        public Vector3 RestPosition
+        {
+            get { return _restPosition; }
+            set { _restPosition = value; }
+        }
+
+        /// <summary>Glides the resting die to a new spot, for example next to the checkpoint for a duel.</summary>
+        public IEnumerator MoveRest(Vector3 localPosition, float duration = 0.35f)
+        {
+            var from = transform.localPosition;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float k = Mathf.Clamp01(elapsed / duration);
+                transform.localPosition = Vector3.Lerp(from, localPosition, k) + Vector3.up * (Mathf.Sin(k * Mathf.PI) * 0.8f);
+                yield return null;
+            }
+            _restPosition = localPosition;
+            transform.localPosition = localPosition;
+        }
+
         public void ShowInstant(int value)
         {
             transform.localRotation = RotationFor(value, 0f);

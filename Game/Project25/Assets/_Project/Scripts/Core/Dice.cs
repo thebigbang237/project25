@@ -85,6 +85,9 @@ namespace Game.Core
             _fallback = fallback;
         }
 
+        /// <summary>Scripted results not yet used.</summary>
+        public int Remaining { get { return _script.Length - _next; } }
+
         public int RollDie(int sides)
         {
             if (_next < _script.Length) return _script[_next++];

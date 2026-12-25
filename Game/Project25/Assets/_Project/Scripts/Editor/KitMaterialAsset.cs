@@ -13,6 +13,7 @@ namespace Game.EditorTools
     {
         private const string Folder = "Assets/_Project/Resources/Classic";
         private const string AssetPath = Folder + "/KitMaterial.mat";
+        private const string SkyPath = Folder + "/SkyMaterial.mat";
 
         static KitMaterialAsset()
         {
@@ -22,21 +23,27 @@ namespace Game.EditorTools
         [MenuItem("Project/Recreate Kit Material")]
         public static void Ensure()
         {
-            if (AssetDatabase.LoadAssetAtPath<Material>(AssetPath) != null) return;
+            EnsureOne(AssetPath, "Universal Render Pipeline/Lit", "KitMaterial");
+            EnsureOne(SkyPath, "Universal Render Pipeline/Unlit", "SkyMaterial");
+        }
 
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
+        private static void EnsureOne(string path, string shaderName, string materialName)
+        {
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
+
+            var shader = Shader.Find(shaderName);
             if (shader == null)
             {
-                Debug.LogError("[Kit] URP Lit shader not found; cannot create " + AssetPath);
+                Debug.LogError("[Kit] Shader " + shaderName + " not found; cannot create " + path);
                 return;
             }
 
             Directory.CreateDirectory(Folder);
-            var material = new Material(shader) { name = "KitMaterial" };
+            var material = new Material(shader) { name = materialName };
             material.color = Color.white;
-            AssetDatabase.CreateAsset(material, AssetPath);
+            AssetDatabase.CreateAsset(material, path);
             AssetDatabase.SaveAssets();
-            Debug.Log("[Kit] Created " + AssetPath);
+            Debug.Log("[Kit] Created " + path);
         }
     }
 }

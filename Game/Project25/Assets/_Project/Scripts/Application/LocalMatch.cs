@@ -34,7 +34,7 @@ namespace Game.App
         {
         }
 
-        public LocalMatch(RulesetConfig config, SeatKind[] seats, IRandomSource dice)
+        public LocalMatch(RulesetConfig config, SeatKind[] seats, IRandomSource dice, GameState initialState = null)
         {
             if (config == null) throw new ArgumentNullException("config");
             if (seats == null) throw new ArgumentNullException("seats");
@@ -42,7 +42,8 @@ namespace Game.App
             Config = config;
             _seats = (SeatKind[])seats.Clone();
             _dice = dice;
-            State = GameState.CreateNew(config, seats.Length);
+            State = initialState ?? GameState.CreateNew(config, seats.Length);
+            if (State.PlayerCount != seats.Length) throw new ArgumentException("Seat count does not match the state.", "seats");
             MovementRollCounts = new int[config.DieSides + 1];
         }
 

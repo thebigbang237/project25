@@ -12,6 +12,7 @@ namespace Game.EditorTools
         {
             PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
             PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScenarioPrefKey);
             EditorApplication.EnterPlaymode();
         }
 
@@ -31,6 +32,28 @@ namespace Game.EditorTools
         {
             PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
             PlayerPrefs.SetString(GreyboxGame.ScriptedRollsPrefKey, "6,6,2");
+            PlayerPrefs.Save();
+            EditorApplication.EnterPlaymode();
+        }
+
+        /// <summary>Bots play two checkpoint duels (tie then win, then a loss); screenshots go to Logs/shots.</summary>
+        [MenuItem("Project/Play Duel Test")]
+        public static void PlayDuel()
+        {
+            PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.SetString(GreyboxGame.ScenarioPrefKey, "duel");
+            PlayerPrefs.Save();
+            EditorApplication.EnterPlaymode();
+        }
+
+        /// <summary>Runs all tutorial lessons automatically; screenshots go to Logs/shots.</summary>
+        [MenuItem("Project/Play Tutorial Test")]
+        public static void PlayTutorial()
+        {
+            PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.SetString(GreyboxGame.ScenarioPrefKey, "tutorial");
             PlayerPrefs.Save();
             EditorApplication.EnterPlaymode();
         }

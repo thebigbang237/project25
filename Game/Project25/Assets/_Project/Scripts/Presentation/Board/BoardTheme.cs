@@ -24,6 +24,14 @@ namespace Game.Presentation.Board
         public Color CheckpointDiePips = new Color(0.95f, 0.70f, 0.20f);
         public Color Highlight = new Color(0.30f, 1.00f, 0.45f);
         public Color Emblem = new Color(1f, 1f, 1f);
+        public Color SkyTop = new Color(0.03f, 0.05f, 0.14f);
+        public Color SkyBottom = new Color(0.17f, 0.36f, 0.55f);
+        public Color IslandTop = new Color(0.17f, 0.44f, 0.38f);
+        public Color IslandRock = new Color(0.36f, 0.29f, 0.31f);
+        public Color Rock = new Color(0.55f, 0.52f, 0.56f);
+        public Color TreeTop = new Color(0.11f, 0.52f, 0.36f);
+        public Color TreeTrunk = new Color(0.36f, 0.24f, 0.17f);
+        public Color Cloud = new Color(0.86f, 0.91f, 1.00f);
         public Color KeyLight = new Color(1.00f, 0.94f, 0.84f);
         public Color Ambient = new Color(0.42f, 0.48f, 0.62f);
 

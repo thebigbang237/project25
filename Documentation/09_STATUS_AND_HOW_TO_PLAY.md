@@ -18,6 +18,10 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 | Play Greybox | Starts the prototype. |
 | Play Bot Match | Four bots play a whole match at high speed. Result and any errors go to `Logs/dev-runtime.txt`. |
 | Play Scripted Test | Red (human) opens with 6, 6, 2 so pawn selection can be tried immediately. |
+| Play Duel Test | Bots play two checkpoint duels (tie then win, then a loss). Screenshots are saved to `Logs/shots`. |
+| Game View Portrait | Sets the Game view to a 1080x1920 phone shape. |
+| Recreate Kit Material | Re-creates the material the models are painted from, if it is ever deleted. |
+| Play Tutorial Test | Runs the five tutorial lessons by itself. Screenshots are saved to `Logs/shots`. |
 | Stop Play | Leaves Play mode. |
 | Run Core Tests | Runs all rules tests. Result in `Logs/dev-tests.txt`. |
 | Run Balance Simulation | Plays 6000 automated matches. Report in `Logs/dev-sim.txt`. |
@@ -38,9 +42,24 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 - The dice (`DieView`) tumble and land on the number the rules engine already chose. A second, dark die near the gate is the checkpoint's.
 - If the FBX is missing, the game falls back to primitive shapes and still runs.
 
+## Interface and checkpoint duel (Milestone 2)
+- **Player chips** across the top show who is playing, whose turn it is (bright with a white outline) and each player's pawns at home, out and done.
+- **Messages** appear in one bar under the chips, with the previous message faintly below it.
+- **ROLL** is a round button at the bottom in the active player's colour; it pulses when it is that player's turn.
+- **Checkpoint duel:** when a pawn reaches 25 the camera closes in on the gate, the player's die comes up to face the checkpoint's dark die, the Ambassador (the large dark pawn under the gate) reacts, and a panel shows both numbers with the result: tie, passed, or back N spaces.
+- **Languages:** English and French, switched from the start screen. All text lives in `Scripts/Application/Loc.cs`.
+- Space numbers hide while a pawn stands on them.
+- The camera framing is handled by `CameraDirector`; it has a reduced-motion switch for later settings screens.
+
+## Environment and tutorial (Milestone 2)
+- **Floating island:** the board rests on an island with rocks and trees along its left, right and far edges, clouds drifting below and a sky gradient behind. All of it is decoration built by `EnvironmentView`; none of it can be tapped or overlaps the route.
+- **How to play:** a button on the start screen runs five short lessons (bring a pawn out, capture, build a tower, pass a tower, the checkpoint). Each lesson is a small prepared position with fixed dice; it ends when the player does the thing being taught, and restarts if they choose the wrong pawn.
+- Lessons are data: see the `Lessons` list in `GreyboxGame.cs` and the `tut_*` texts in `Loc.cs`.
+- `build_classic_kit.py` now deletes what its earlier runs created before building, so re-running it in the same Blender session no longer renames parts.
+
 ## What the prototype deliberately is not
-- No environment art, sound, tutorial, saving, or online play yet.
-- The interface is throwaway and will be replaced by the real UI kit in Milestone 2.
+- No sound, saving, settings screen or online play yet.
+- The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface, icons and settings screen are still to come.
 - Player four is purple rather than yellow so it stays readable on the gold half of the board.
 
 ## Verified so far

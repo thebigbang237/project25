@@ -1,0 +1,122 @@
+using System.Collections.Generic;
+
+namespace Game.App
+{
+    /// <summary>
+    /// All player-facing text, in English and French. Code refers to keys only, so wording and new
+    /// languages never touch game code. Will move to Unity's Localization package when the string
+    /// count and the number of languages justify it.
+    /// </summary>
+    public static class Loc
+    {
+        public const int English = 0;
+        public const int French = 1;
+
+        public static int Language = English;
+
+        public static string LanguageName { get { return Language == French ? "Français" : "English"; } }
+
+        public static void ToggleLanguage()
+        {
+            Language = Language == English ? French : English;
+        }
+
+        public static string T(string key, params object[] args)
+        {
+            string[] entry;
+            if (!Table.TryGetValue(key, out entry)) return "[" + key + "]";
+            string text = entry[Language < entry.Length ? Language : 0];
+            return args == null || args.Length == 0 ? text : string.Format(text, args);
+        }
+
+        private static readonly Dictionary<string, string[]> Table = new Dictionary<string, string[]>
+        {
+            // Players
+            { "player0", new[] { "Red", "Rouge" } },
+            { "player1", new[] { "Blue", "Bleu" } },
+            { "player2", new[] { "Green", "Vert" } },
+            { "player3", new[] { "Purple", "Violet" } },
+            { "bot", new[] { "BOT", "ROBOT" } },
+            { "status", new[] { "{0} home · {1} out · {2} done", "{0} maison · {1} en jeu · {2} arrivés" } },
+
+            // Buttons
+            { "roll", new[] { "ROLL", "LANCER" } },
+            { "duel_roll", new[] { "DUEL\nROLL", "LANCER\nDUEL" } },
+            { "menu", new[] { "Menu", "Menu" } },
+            { "start", new[] { "START", "JOUER" } },
+            { "new_game", new[] { "NEW GAME", "NOUVELLE PARTIE" } },
+
+            // Turn flow
+            { "starts", new[] { "{0} starts", "{0} commence" } },
+            { "tap_roll", new[] { "{0}: tap ROLL", "{0} : touchez LANCER" } },
+            { "is_rolling", new[] { "{0} is rolling", "{0} lance le dé" } },
+            { "choose", new[] { "{0} rolled {1}: choose a pawn", "{0} a fait {1} : choisissez un pion" } },
+            { "no_move", new[] { "{0} has no legal move with {1}", "{0} ne peut pas jouer avec {1}" } },
+            { "deploy", new[] { "{0} brings a pawn out", "{0} sort un pion" } },
+            { "gate_jump", new[] { "{0} jumps over the tower at the gate", "{0} saute par-dessus la tour à l'entrée" } },
+            { "gate_wait", new[] { "Space 1 is blocked by a tower. {0} waits: another 6 jumps over it", "La case 1 est bloquée par une tour. {0} attend : un autre 6 permet de sauter" } },
+            { "capture", new[] { "{0} sends {1}'s pawn home", "{0} renvoie un pion de {1} à la maison" } },
+            { "tower", new[] { "{0} has a tower of {1} on space {2}", "{0} a une tour de {1} sur la case {2}" } },
+            { "six_again", new[] { "Six: {0} rolls again", "Six : {0} relance" } },
+            { "wins", new[] { "{0} wins the match", "{0} gagne la partie" } },
+            { "rolled", new[] { "{0} rolled {1}", "{0} a fait {1}" } },
+            { "rejected", new[] { "Move rejected: {0}", "Coup refusé : {0}" } },
+
+            // Checkpoint duel
+            { "reach_cp", new[] { "{0} reaches the checkpoint", "{0} arrive au checkpoint" } },
+            { "cp_first", new[] { "The checkpoint rolls first", "Le checkpoint lance en premier" } },
+            { "must_beat", new[] { "{0} must roll more than {1}", "{0} doit faire plus que {1}" } },
+            { "tie", new[] { "Tie on {0}: {1} rolls again", "Égalité sur {0} : {1} relance" } },
+            { "duel_won", new[] { "{0} passes the checkpoint", "{0} passe le checkpoint" } },
+            { "duel_lost", new[] { "{0} loses the duel", "{0} perd le duel" } },
+            { "back_to", new[] { "{0} goes back to space {1}", "{0} recule à la case {1}" } },
+            { "back_home", new[] { "{0} goes back home", "{0} retourne à la maison" } },
+            { "duel_title", new[] { "CHECKPOINT", "CHECKPOINT" } },
+            { "duel_cp", new[] { "Checkpoint", "Checkpoint" } },
+            { "duel_need", new[] { "Roll more than {0}", "Faites plus que {0}" } },
+            { "duel_wait", new[] { "The checkpoint is rolling...", "Le checkpoint lance..." } },
+            { "duel_tie", new[] { "TIE - roll again", "ÉGALITÉ - relancez" } },
+            { "duel_pass", new[] { "PASSED!", "PASSÉ !" } },
+            { "duel_fail", new[] { "BACK {0} SPACES", "RECULE DE {0} CASES" } },
+
+            // Why a pawn cannot move
+            { "block_deploy", new[] { "That pawn needs a 6 to leave home", "Ce pion a besoin d'un 6 pour sortir" } },
+            { "block_entry", new[] { "Space 1 is blocked by a tower", "La case 1 est bloquée par une tour" } },
+            { "block_overshoot", new[] { "That pawn needs the exact number to reach 25", "Ce pion doit faire le nombre exact pour atteindre 25" } },
+            { "block_cross", new[] { "A tower is in the way: only a 6 can pass it", "Une tour bloque le passage : seul un 6 peut la franchir" } },
+            { "block_land", new[] { "You cannot land on a tower", "On ne peut pas s'arrêter sur une tour" } },
+            { "block_done", new[] { "That pawn has already finished", "Ce pion est déjà arrivé" } },
+            { "block_other", new[] { "That pawn cannot move", "Ce pion ne peut pas bouger" } },
+
+            // Menu
+            { "subtitle", new[] { "Classic rules - prototype", "Règles classiques - prototype" } },
+            { "language", new[] { "Language: {0}", "Langue : {0}" } },
+            { "players", new[] { "Players: {0}", "Joueurs : {0}" } },
+            { "seat_human", new[] { "{0}: Human", "{0} : Humain" } },
+            { "seat_bot", new[] { "{0}: Bot", "{0} : Robot" } },
+            { "seat_out", new[] { "{0}: not playing", "{0} : ne joue pas" } },
+            { "pawns_classic", new[] { "Pawns each: {0} (Classic)", "Pions par joueur : {0} (Classique)" } },
+            { "pawns_quick", new[] { "Pawns each: {0} (quick test)", "Pions par joueur : {0} (test rapide)" } },
+            { "help", new[] {
+                "Roll a 6 to bring a pawn out. A 6 always rolls again.\nLand on a single opponent to send it home.\nTwo or more of your pawns make a tower: opponents need a 6 to pass it and can never land on it.\nReach 25 exactly, then roll higher than the checkpoint.\nFirst to pass all pawns wins.",
+                "Faites 6 pour sortir un pion. Un 6 permet toujours de relancer.\nArrivez sur un pion adverse seul pour le renvoyer à la maison.\nDeux pions ou plus forment une tour : il faut un 6 pour la franchir et on ne peut jamais s'y arrêter.\nAtteignez 25 exactement, puis faites plus que le checkpoint.\nLe premier à faire passer tous ses pions gagne." } },
+            // Tutorial
+            { "how_to_play", new[] { "HOW TO PLAY", "COMMENT JOUER" } },
+            { "next", new[] { "NEXT", "SUIVANT" } },
+            { "finish", new[] { "FINISH", "TERMINER" } },
+            { "skip", new[] { "Skip", "Passer" } },
+            { "tut_step", new[] { "Lesson {0} of {1}", "Leçon {0} sur {1}" } },
+            { "tut_good", new[] { "Well done!", "Bien joué !" } },
+            { "tut_retry", new[] { "Not quite. Try again.", "Pas tout à fait. Réessayez." } },
+            { "tut_1", new[] { "Tap ROLL. You need a 6 to bring a pawn out, and a 6 always lets you roll again.", "Touchez LANCER. Il faut un 6 pour sortir un pion, et un 6 permet toujours de relancer." } },
+            { "tut_2", new[] { "Land exactly on a single opposing pawn to send it back home. Roll and capture Blue.", "Arrivez exactement sur un pion adverse seul pour le renvoyer à la maison. Lancez et capturez Bleu." } },
+            { "tut_3", new[] { "Two of your pawns on one space make a tower. Roll, then tap your back pawn to move it onto the other.", "Deux de vos pions sur une case forment une tour. Lancez, puis touchez votre pion arrière pour le poser sur l'autre." } },
+            { "tut_4", new[] { "A tower blocks opponents: only a 6 passes over it, and nobody can land on it. Roll and jump over Blue's tower.", "Une tour bloque les adversaires : seul un 6 la franchit, et personne ne peut s'y arrêter. Lancez et sautez la tour de Bleu." } },
+            { "tut_5", new[] { "Reach 25 with the exact number. The checkpoint rolls first: roll higher to pass. Lose, and your pawn goes back.", "Atteignez 25 avec le nombre exact. Le checkpoint lance en premier : faites plus pour passer. Sinon, votre pion recule." } },
+            { "tut_end", new[] { "That's the game. The first player to pass all four pawns wins.", "Voilà le jeu. Le premier à faire passer ses quatre pions gagne." } },
+
+            { "wins_title", new[] { "{0} wins!", "{0} gagne !" } },
+            { "stats", new[] { "Movement rolls: {0}\nDice this match:  {1}", "Lancers : {0}\nDés de la partie :  {1}" } },
+        };
+    }
+}
