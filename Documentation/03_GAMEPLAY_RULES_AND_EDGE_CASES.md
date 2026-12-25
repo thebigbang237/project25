@@ -1,5 +1,7 @@
 # 03 — Gameplay Rules and Edge Cases
 
+> **Note (2026-12-25):** the open decisions below have since been answered by the owner. The current, authoritative Classic rules are in `RULESET_CLASSIC_v1.md`. This file is kept as the original record.
+
 This document distinguishes confirmed rules from open decisions. Do not silently resolve open decisions in code.
 
 ## A. Confirmed by the game owner
