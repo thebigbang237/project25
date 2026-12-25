@@ -43,3 +43,6 @@ desktop.ini
 
 # Unity Android build scratch
 .utmp/
+
+# Script logs
+Art/Blender/scripts/*.log
