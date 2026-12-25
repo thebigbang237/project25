@@ -33,6 +33,16 @@ namespace Game.EditorTools
                 }
             }
 
+            sb.AppendLine("OPTION: tries at the deploy number while a player has no pawn on the route (1 = current rule)");
+            foreach (int tries in new[] { 1, 2, 3 })
+            {
+                var option = RulesetConfig.ClassicV1();
+                option.EntryAttempts = tries;
+                sb.AppendLine("-- tries=" + tries);
+                sb.AppendLine(Report(option, 2, new GreedyPolicy()));
+                sb.AppendLine(Report(option, 4, new GreedyPolicy()));
+            }
+
             sb.AppendLine("Bot ladder, 2 players, " + (LadderMatches * 2) + " matches per pairing (each side starts half of them)");
             sb.AppendLine(Ladder(config, "Hard vs Normal", new TacticalPolicy(), new GreedyPolicy()));
             sb.AppendLine(Ladder(config, "Normal vs Easy", new GreedyPolicy(), new CasualPolicy()));

@@ -37,6 +37,11 @@ namespace Game.Core
 
         /// <summary>0 = unlimited (owner ruling: a six always grants another roll).</summary>
         public int MaxRollsPerTurn = 0;
+        /// <summary>
+        /// How many tries a player with no pawn on the route gets to roll the deploy number in one turn.
+        /// 1 = the confirmed Classic rule. 3 = the common "three tries to get out" house rule. OPTION UNDER REVIEW.
+        /// </summary>
+        public int EntryAttempts = 1;
 
         /// <summary>Number of friendly pawns on one space that makes a tower.</summary>
         public int MinTowerSize = 2;

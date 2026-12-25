@@ -62,6 +62,7 @@ Several humans can share the screen (pass-and-play): set more than one seat to H
 - **Sound:** 14 effects (tap, dice shake and landing, pawn step, deploy, capture, tower, checkpoint, duel tie / win / lose, blocked, six again, victory) and one 12-second ambient loop. All of them are generated in code at start-up (`Scripts/Presentation/Audio/Synth.cs`, `SoundBank.cs`), so there are no audio files and nothing licensed. They are placeholders: a sound designer can later replace any of them by loading a clip instead of synthesising it in `SoundBank`.
 - **AudioDirector** plays them (6 voices plus a music source). Automated test runs are muted.
 - **Settings / pause:** the "II" button in a match pauses the game (`Time.timeScale = 0`) and opens the panel; the start screen has a Settings button that opens the same panel without the "Quit match" button. Switches: music, sounds, reduced motion, language. Saved in PlayerPrefs through `GameSettings.cs`.
+- **Your own sounds:** a file named after an effect in `Assets/_Project/Resources/Audio/` replaces the generated one. See `10_SOUND_DESIGN_GUIDE.md`.
 - `Project > Play Tutorial Test` now also opens the pause panel, flips every switch twice and checks that the game resumes.
 
 ## Computer players (Milestone 2)
@@ -82,6 +83,18 @@ Measured with `Project > Run Balance Simulation` (two players, 4000 matches per 
 | One Hard among three Normal (4 players) | 31.3% (25% = no advantage) |
 
 The game is mostly dice, so these gaps are about as large as choice of pawn alone can make them. Removing the capture-risk estimate drops Hard to 50.6% against Normal, so that is where its edge comes from.
+
+## Option under review: tries to get out
+
+`RulesetConfig.EntryAttempts` (default 1, the confirmed rule). Set to 3, a player with no pawn on the route rolls up to three times per turn for the six. Not switched on, and the interface does not announce the extra tries yet. Simulation, Normal bots, 1000 matches each:
+
+| Tries | 2 players: turns / rolls (median) | 4 players: turns / rolls (median) |
+|---|---|---|
+| 1 | 118 / 141 | 309 / 372 |
+| 2 | 113 / 158 | 288 / 446 |
+| 3 | 110 / 165 | 277 / 488 |
+
+Chance of waiting 10 or more turns for a first pawn: 16% with one try, 0.4% with three.
 
 ## What the prototype deliberately is not
 - No saving of matches in progress or online play yet.

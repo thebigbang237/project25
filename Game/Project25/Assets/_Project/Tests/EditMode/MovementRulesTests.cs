@@ -158,5 +158,37 @@ namespace Game.Core.Tests
             var r = RulesEngine.ApplyAction(s, Config, new GameAction(ActionType.Move, 0, 4, 7));
             Assert.IsFalse(r.Ok);
         }
+    
+        [Test]
+        public void EntryAttempts_Option_GivesThreeTriesOnlyWhileNothingIsOnTheRoute()
+        {
+            Config.EntryAttempts = 3;
+            var s = NewGame(2);
+
+            var first = Roll(s, 2);
+            Assert.IsTrue(Has(first, GameEventType.EntryRetryGranted));
+            Assert.AreEqual(0, first.State.ActivePlayer);
+
+            var second = Roll(first.State, 3);
+            Assert.AreEqual(0, second.State.ActivePlayer);
+
+            var third = Roll(second.State, 4);
+            Assert.IsTrue(Has(third, GameEventType.TurnPassed));
+            Assert.AreEqual(1, third.State.ActivePlayer);
+
+            // With a pawn already out, a wasted roll simply ends the turn.
+            var t = NewGame(2);
+            Place(t, 0, 0, 24);
+            var wasted = Roll(t, 5);
+            Assert.IsFalse(Has(wasted, GameEventType.EntryRetryGranted));
+            Assert.AreEqual(1, wasted.State.ActivePlayer);
+        }
+
+        [Test]
+        public void EntryAttempts_Default_IsOneTry()
+        {
+            var s = NewGame(2);
+            Assert.AreEqual(1, Roll(s, 2).State.ActivePlayer);
+        }
     }
 }

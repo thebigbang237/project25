@@ -32,6 +32,7 @@ namespace Game.Presentation.Audio
             }
 
             _clips = SoundBank.BuildEffects();
+            ApplyOverrides();
             for (int i = 0; i < Voices; i++)
             {
                 _voices[i] = gameObject.AddComponent<AudioSource>();
@@ -40,11 +41,32 @@ namespace Game.Presentation.Audio
             }
 
             _music = gameObject.AddComponent<AudioSource>();
-            _music.clip = SoundBank.BuildAmbientLoop();
+            var ownMusic = Resources.Load<AudioClip>(OverrideFolder + "/Music");
+            if (ownMusic != null) Replaced.Add("Music");
+            _music.clip = ownMusic != null ? ownMusic : SoundBank.BuildAmbientLoop();
             _music.loop = true;
             _music.playOnAwake = false;
             _music.spatialBlend = 0f;
             ApplySettings();
+        }
+
+        /// <summary>Folder under any Resources folder where the studio's own sounds go.</summary>
+        public const string OverrideFolder = "Audio";
+
+        /// <summary>Names of the sounds that came from files instead of being generated.</summary>
+        public readonly List<string> Replaced = new List<string>();
+
+        // A file named after an effect (Capture.wav, Victory.ogg ...) in Resources/Audio replaces the
+        // generated placeholder. Music.* replaces the ambient loop. Nothing else needs to change.
+        private void ApplyOverrides()
+        {
+            foreach (Sfx sound in System.Enum.GetValues(typeof(Sfx)))
+            {
+                var own = Resources.Load<AudioClip>(OverrideFolder + "/" + sound);
+                if (own == null) continue;
+                _clips[sound] = own;
+                Replaced.Add(sound.ToString());
+            }
         }
 
         private static AudioListener FindAnyListener()

@@ -234,6 +234,9 @@ namespace Game.Presentation.Greybox
                 _audio.ApplySettings();
             }
             DumpAudioStats();
+#if UNITY_EDITOR
+            DevLog("AUDIO from files: " + (_audio.Replaced.Count == 0 ? "none" : string.Join(", ", _audio.Replaced)));
+#endif
 
             if (PlayerPrefs.GetInt(AutoBotsPrefKey, 0) == 1)
             {
