@@ -1,6 +1,6 @@
 # Classic Ruleset v1 (DRAFT)
 
-Status: draft for owner sign-off. Built from `03_GAMEPLAY_RULES_AND_EDGE_CASES.md` plus the owner's answers of 2026-12-24 and 2026-12-25. Where this file and `03` disagree, this file is the newer one.
+Status: draft for owner sign-off. Built from `03_GAMEPLAY_RULES_AND_EDGE_CASES.md` plus the owner's answers of 2026-12-24 and 2026-12-25 (two rounds). Implemented in `Game.Core`; every rule below has a matching setting in `RulesetConfig` and a test. Where this file and `03` disagree, this file is the newer one.
 
 Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation awaiting owner approval. **ASSUMED** = not yet asked or answered; implemented behind a configurable policy and easy to change.
 
@@ -27,7 +27,7 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 2. Choose one legal action (section 4). ASSUMED: if at least one legal action exists, the player must take one.
 3. If there is no legal action, the roll is forfeited.
 4. CONFIRMED. A six grants another roll, including when the six itself could not be used.
-5. PROPOSED. Six limit: a player may roll at most three times in one turn. The third six is played normally but grants no further roll.
+5. CONFIRMED. There is no limit on sixes. Every six grants another roll until the player rolls a different number.
 
 ## 4. Legal actions
 - CONFIRMED. **Deploy**: only with a six, from home to space 1.
@@ -47,7 +47,12 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 - CONFIRMED. Landing on a single opposing pawn captures it; it returns to its owner's home. This includes deploying onto space 1.
 - CONFIRMED. A tower cannot be captured and cannot be landed on by opponents.
 - ASSUMED. There are no safe spaces.
-- PROPOSED. **Space 1 rule:** a player cannot deploy while one of their own pawns is still on space 1. Space 1 therefore never holds a tower, and the entry space can never be locked against other players.
+- CONFIRMED. Space 1 can hold a tower like any other space.
+- CONFIRMED. While an opposing tower stands on space 1, a six cannot deploy a pawn. If the player has no other pawn to move, the six is simply lost (it still grants another roll).
+- CONFIRMED. **Two sixes cross the gate.**
+  - First six: the player chooses a home pawn to wait at the gate. Nothing moves, and the six still grants another roll. If the player instead uses that six on a pawn already on the board, no pawn is waiting.
+  - Next six in the same turn: the waiting pawn leaves home and lands on space 7 (space 1 plus six), following the normal landing rules there. This six also grants another roll.
+  - If the next roll is not a six, the wait is lost. A six with no pawn waiting can only start a new wait, so the player then needs yet another six.
 
 ## 6. Checkpoint duel (space 25)
 - CONFIRMED. A pawn that lands exactly on 25 faces the checkpoint.
@@ -57,9 +62,9 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 - CONFIRMED. Win: the pawn is completed and leaves the board.
 - CONFIRMED. Loss: the pawn moves back by the checkpoint's number (to a space between 19 and 24).
 - Penalty landing:
-  - ASSUMED. On the player's own pawns: it stacks.
-  - CONFIRMED (interpretation to verify). On a single opposing pawn: that pawn is captured and returns home.
-  - PROPOSED. On an opposing tower: the penalised pawn keeps moving back one space at a time until it reaches a space not held by an opposing tower, then resolves that space normally.
+  - CONFIRMED. On the player's own pawn or pawns: it joins them and forms a tower.
+  - CONFIRMED. On a single opposing pawn: that pawn is sent home and the penalised pawn stays.
+  - CONFIRMED. On an opposing tower: the penalised pawn is placed one space behind the tower (so the penalty becomes one more). If that space is also an opposing tower, one further back again.
 - ASSUMED. Dice rolled inside the duel never grant extra turns. If the pawn reached 25 using a six, that six still grants its extra roll after the duel.
 
 ## 7. Victory
@@ -68,5 +73,15 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 
 ## 8. Known properties (not rules)
 - A checkpoint roll of 6 cannot be beaten; the pawn always returns to 19.
-- Overall duel win chance is 50%.
-- Match length will be measured by simulation before any tuning.
+- Overall duel win chance is 50% (simulation: 49.8% to 50.3%).
+- Simulated match length, 1000 matches each, bots that play sensibly (run "Project > Run Balance Simulation" in Unity to refresh):
+
+| Players | Median turns | Median rolls | 90% finish within (rolls) | Captures per match |
+|---|---|---|---|---|
+| 2 | 118 | 141 | 201 | 6.6 |
+| 3 | 200 | 241 | 345 | 16.6 |
+| 4 | 309 | 372 | 517 | 30.0 |
+
+- About 4 in 10 rolls are forfeited (no legal move), mostly while waiting for a six or an exact number.
+- In 4-player matches the first seat won 27.6% and the last seat 21.4% (25% would be even).
+- No simulated match stalled.

@@ -1,7 +1,12 @@
 {
   "name": "Game.Presentation",
   "rootNamespace": "Game.Presentation",
-  "references": ["Game.Core", "Game.App"],
+  "references": [
+    "Game.Core",
+    "Game.App",
+    "Unity.InputSystem",
+    "UnityEngine.UI"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

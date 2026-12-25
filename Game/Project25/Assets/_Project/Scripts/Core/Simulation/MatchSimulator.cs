@@ -1,0 +1,135 @@
+using System.Collections.Generic;
+
+namespace Game.Core.Simulation
+{
+    /// <summary>Chooses among legal actions. Used by simulations now and as the base for AI opponents later.</summary>
+    public interface IActionPolicy
+    {
+        GameAction Choose(GameState state, RulesetConfig config, List<GameAction> legal, IRandomSource random);
+    }
+
+    /// <summary>Picks any legal action with equal probability.</summary>
+    public sealed class RandomPolicy : IActionPolicy
+    {
+        public GameAction Choose(GameState state, RulesetConfig config, List<GameAction> legal, IRandomSource random)
+        {
+            return legal[random.RollDie(legal.Count) - 1];
+        }
+    }
+
+    /// <summary>
+    /// Plays like a sensible casual player: go for the checkpoint, capture, bring pawns out, build towers,
+    /// otherwise advance the leading pawn. Uses only public board information.
+    /// </summary>
+    public sealed class GreedyPolicy : IActionPolicy
+    {
+        public GameAction Choose(GameState state, RulesetConfig config, List<GameAction> legal, IRandomSource random)
+        {
+            int best = 0;
+            int bestScore = int.MinValue;
+            for (int i = 0; i < legal.Count; i++)
+            {
+                int score = Score(state, config, legal[i]);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = i;
+                }
+            }
+            return legal[best];
+        }
+
+        private static int Score(GameState state, RulesetConfig config, GameAction action)
+        {
+            if (action.Type == ActionType.WaitAtGate) return 1;
+
+            int player = state.ActivePlayer;
+            int score = action.To;
+            if (action.To == config.CheckpointSpace) return 1000;
+
+            int count;
+            if (state.OpponentAt(player, action.To, out count) >= 0) score += 500;
+            if (state.CountAt(player, action.To) > 0) score += 50;
+            if (action.Type == ActionType.Deploy) score += 200;
+            if (action.Type == ActionType.GateJump) score += 300;
+            return score;
+        }
+    }
+
+    public sealed class MatchResult
+    {
+        public int Winner = -1;
+        /// <summary>True when the roll limit was reached without a winner.</summary>
+        public bool Stalled;
+        public int MovementRolls;
+        public int Turns = 1;
+        public int ForfeitedRolls;
+        public int Captures;
+        public int Duels;
+        public int DuelsWon;
+        public int GateWaits;
+        public int GateJumps;
+        public int TowersFormed;
+        public string FinalState;
+    }
+
+    /// <summary>Plays a whole match without any presentation. Same seed and policies give the same match.</summary>
+    public static class MatchSimulator
+    {
+        public const int DefaultRollLimit = 200000;
+
+        public static MatchResult Play(RulesetConfig config, int playerCount, ulong seed, IActionPolicy policy, int rollLimit = DefaultRollLimit)
+        {
+            var random = new SeededRandom(seed);
+            var state = GameState.CreateNew(config, playerCount);
+            var result = new MatchResult();
+
+            while (state.Phase != TurnPhase.Finished)
+            {
+                if (result.MovementRolls >= rollLimit)
+                {
+                    result.Stalled = true;
+                    break;
+                }
+
+                StepResult step;
+                if (state.Phase == TurnPhase.AwaitingAction)
+                {
+                    var legal = LegalActionGenerator.Generate(state, config);
+                    step = RulesEngine.ApplyAction(state, config, policy.Choose(state, config, legal, random));
+                }
+                else
+                {
+                    step = RulesEngine.ApplyRoll(state, config, random.RollDie(config.DieSides));
+                }
+
+                if (!step.Ok) throw new System.InvalidOperationException("Simulation produced a rejected step: " + step.Error);
+                Tally(result, step.Events);
+                state = step.State;
+            }
+
+            result.Winner = state.Winner;
+            result.FinalState = GameStateCodec.Encode(state);
+            return result;
+        }
+
+        private static void Tally(MatchResult result, IReadOnlyList<GameEvent> events)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                switch (events[i].Type)
+                {
+                    case GameEventType.DieRolled: result.MovementRolls++; break;
+                    case GameEventType.TurnPassed: result.Turns++; break;
+                    case GameEventType.RollForfeited: result.ForfeitedRolls++; break;
+                    case GameEventType.PawnCaptured: result.Captures++; break;
+                    case GameEventType.CheckpointReached: result.Duels++; break;
+                    case GameEventType.DuelWon: result.DuelsWon++; break;
+                    case GameEventType.PawnWaitingAtGate: result.GateWaits++; break;
+                    case GameEventType.PawnJumpedGate: result.GateJumps++; break;
+                    case GameEventType.TowerFormed: result.TowersFormed++; break;
+                }
+            }
+        }
+    }
+}
