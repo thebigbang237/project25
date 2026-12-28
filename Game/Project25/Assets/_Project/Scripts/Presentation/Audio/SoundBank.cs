@@ -6,6 +6,7 @@ namespace Game.Presentation.Audio
     public enum Sfx
     {
         Tap, DiceShake, DiceLand, Step, Deploy, Capture, Tower, Checkpoint, DuelTie, DuelWin, DuelLose, Blocked, SixAgain, Victory,
+        TileBoost, TileTrap, TileShield, TileSwap, TileBonus, TileReveal, ShieldBreak,
     }
 
     /// <summary>
@@ -120,6 +121,49 @@ namespace Game.Presentation.Audio
             Synth.Tone(b, 1.12f, 1.4f, E5 * 0.5f, 0.3f, 1.8f);
             Synth.Tone(b, 1.12f, 1.4f, G5 * 0.5f, 0.3f, 1.8f);
             clips[Sfx.Victory] = Finish("Victory", b, 0.8f);
+
+            // Special tiles.
+            // Boost: a quick rising run.
+            b = Synth.Buffer(0.4f);
+            Synth.Bell(b, 0f, 0.2f, C5, 0.5f, 14f);
+            Synth.Bell(b, 0.07f, 0.2f, E5, 0.5f, 14f);
+            Synth.Bell(b, 0.14f, 0.26f, G5, 0.6f, 10f);
+            clips[Sfx.TileBoost] = Finish("TileBoost", b, 0.6f);
+
+            // Trap: a falling slide.
+            b = Synth.Buffer(0.45f);
+            Synth.Tone(b, 0f, 0.4f, 440f, 0.7f, 7f, 130f);
+            clips[Sfx.TileTrap] = Finish("TileTrap", b, 0.6f);
+
+            // Shield picked up: a bright, slightly long ring.
+            b = Synth.Buffer(0.6f);
+            Synth.Bell(b, 0f, 0.6f, E6, 0.5f, 5f);
+            Synth.Bell(b, 0.03f, 0.55f, G6, 0.35f, 6f);
+            clips[Sfx.TileShield] = Finish("TileShield", b, 0.55f);
+
+            // Swap: two notes trading places.
+            b = Synth.Buffer(0.5f);
+            Synth.Bell(b, 0f, 0.2f, G5, 0.5f, 12f);
+            Synth.Bell(b, 0.12f, 0.2f, C5, 0.5f, 12f);
+            Synth.Bell(b, 0.24f, 0.26f, G5, 0.55f, 10f);
+            clips[Sfx.TileSwap] = Finish("TileSwap", b, 0.6f);
+
+            // Roll again: a cheerful double ping.
+            b = Synth.Buffer(0.35f);
+            Synth.Bell(b, 0f, 0.15f, C6, 0.55f, 16f);
+            Synth.Bell(b, 0.1f, 0.25f, C6, 0.6f, 10f);
+            clips[Sfx.TileBonus] = Finish("TileBonus", b, 0.55f);
+
+            // A face-down tile turns over: a small questioning rise.
+            b = Synth.Buffer(0.35f);
+            Synth.Tone(b, 0f, 0.3f, 392f, 0.6f, 9f, 784f);
+            clips[Sfx.TileReveal] = Finish("TileReveal", b, 0.5f);
+
+            // A shield takes a hit: a dull knock with a short crack of noise.
+            b = Synth.Buffer(0.4f);
+            Synth.Tone(b, 0f, 0.3f, 220f, 0.8f, 12f, 110f);
+            Synth.Noise(b, random, 0f, 0.08f, 0.7f, 60f, 0.3f, true);
+            clips[Sfx.ShieldBreak] = Finish("ShieldBreak", b, 0.7f);
 
             return clips;
         }

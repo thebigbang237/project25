@@ -45,6 +45,53 @@ namespace Game.EditorTools
             }
             sb.AppendLine();
 
+            sb.AppendLine("Playing on for every place (Normal bots, " + MatchesPerSetup + " matches): rolls when the first player finishes -> rolls when only the loser is left");
+            foreach (int pawns in new[] { 4, 2 })
+            {
+                foreach (int players in new[] { 3, 4 })
+                {
+                    var ranked = RulesetConfig.ClassicV1();
+                    ranked.PlayToLastPlace = true;
+                    ranked.PawnsPerPlayer = pawns;
+                    var first = new List<int>(); var all = new List<int>();
+                    for (int i = 0; i < MatchesPerSetup; i++)
+                    {
+                        var r = MatchSimulator.Play(ranked, players, (ulong)(7000 + i), new GreedyPolicy(), RollLimit);
+                        if (r.Stalled) continue;
+                        first.Add(r.RollsAtFirstFinish); all.Add(r.MovementRolls);
+                    }
+                    first.Sort(); all.Sort();
+                    sb.AppendLine("  " + players + " players, " + pawns + " pawns each: median " + first[first.Count / 2] + " -> " + all[all.Count / 2] + " (finished " + all.Count + ")");
+                }
+            }
+            sb.AppendLine();
+
+            sb.AppendLine("Special tiles (Hard bots, " + MatchesPerSetup + " matches per row)");
+            foreach (int players in new[] { 2, 4 })
+            {
+                foreach (int tiles in new[] { 0, 3, 5, 7 })
+                {
+                    var policies = new IActionPolicy[players];
+                    for (int i = 0; i < players; i++) policies[i] = new TacticalPolicy();
+                    var turns = new List<int>();
+                    long effects = 0, leads = 0, captures = 0; int n = 0; var wins = new int[players];
+                    for (int i = 0; i < MatchesPerSetup; i++)
+                    {
+                        var r = MatchSimulator.Play(config, (ulong)(3000 + i), policies, RollLimit, tiles);
+                        if (r.Stalled) continue;
+                        n++; turns.Add(r.Turns); effects += r.TileEffects; leads += r.LeadChanges; captures += r.Captures; wins[r.Winner]++;
+                    }
+                    turns.Sort();
+                    int best = 0, worst = int.MaxValue;
+                    foreach (int w in wins) { if (w > best) best = w; if (w < worst) worst = w; }
+                    sb.AppendLine("  " + players + "p, " + tiles + " tiles: finished=" + n + " median turns=" + turns[n / 2] + " tile effects=" + Avg(effects, n)
+                        + " lead changes=" + Avg(leads, n) + " captures=" + Avg(captures, n)
+                        + " seat wins " + (100.0 * worst / n).ToString("0.0") + "-" + (100.0 * best / n).ToString("0.0") + "%");
+                }
+            }
+            sb.AppendLine("  Hard vs Normal with 5 tiles: " + LadderTiles(config, new TacticalPolicy(), new GreedyPolicy(), 5));
+            sb.AppendLine();
+
             sb.AppendLine("Bot ladder, 2 players, " + (LadderMatches * 2) + " matches per pairing (each side starts half of them)");
             sb.AppendLine(Ladder(config, "Hard vs Normal", new TacticalPolicy(), new GreedyPolicy()));
             sb.AppendLine(Ladder(config, "Normal vs Easy", new GreedyPolicy(), new CasualPolicy()));
@@ -140,6 +187,20 @@ namespace Game.EditorTools
                 if (!second.Stalled) { done++; if (second.Winner == 1) winsA++; }
             }
             return "  " + name + ": first-named wins " + (100.0 * winsA / Math.Max(1, done)).ToString("0.0") + "% of " + done;
+        }
+
+        private static string LadderTiles(RulesetConfig config, IActionPolicy a, IActionPolicy b, int tiles)
+        {
+            int winsA = 0, done = 0;
+            for (int i = 0; i < LadderMatches; i++)
+            {
+                ulong seed = (ulong)(50000 + i);
+                var first = MatchSimulator.Play(config, seed, new[] { a, b }, RollLimit, tiles);
+                if (!first.Stalled) { done++; if (first.Winner == 0) winsA++; }
+                var second = MatchSimulator.Play(config, seed, new[] { b, a }, RollLimit, tiles);
+                if (!second.Stalled) { done++; if (second.Winner == 1) winsA++; }
+            }
+            return "first-named wins " + (100.0 * winsA / Math.Max(1, done)).ToString("0.0") + "% of " + done;
         }
 
         private static string OneAmongThree(RulesetConfig config, IActionPolicy special, IActionPolicy others)

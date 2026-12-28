@@ -11,6 +11,8 @@ namespace Game.Presentation
         public static bool ReducedMotion;
         /// <summary>0 easy, 1 normal, 2 hard. Matches Game.App.BotLevel.</summary>
         public static int BotLevel = 1;
+        /// <summary>Index into BoardTheme.ByIndex. Read when the board is built, so a change shows at the next launch.</summary>
+        public static int Theme;
 
         public static void Load()
         {
@@ -18,6 +20,7 @@ namespace Game.Presentation
             SoundOn = PlayerPrefs.GetInt("settings.sound", 1) == 1;
             ReducedMotion = PlayerPrefs.GetInt("settings.reducedMotion", 0) == 1;
             BotLevel = PlayerPrefs.GetInt("settings.botLevel", 1);
+            Theme = PlayerPrefs.GetInt("settings.theme", 0);
 
             // First run: follow the phone's language. Afterwards: whatever the player chose.
             int fallback = Application.systemLanguage == SystemLanguage.French ? Loc.French : Loc.English;
@@ -31,6 +34,7 @@ namespace Game.Presentation
             PlayerPrefs.SetInt("settings.reducedMotion", ReducedMotion ? 1 : 0);
             PlayerPrefs.SetInt("settings.language", Loc.Language);
             PlayerPrefs.SetInt("settings.botLevel", BotLevel);
+            PlayerPrefs.SetInt("settings.theme", Theme);
             PlayerPrefs.Save();
         }
     }

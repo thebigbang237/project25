@@ -106,6 +106,20 @@ namespace Game.Presentation.Board
         /// Creates a part under <paramref name="parent"/>. The returned object has an identity transform with its
         /// origin at the part's bottom centre; move and scale that, not the mesh child.
         /// </summary>
+        /// <summary>Shows a mesh made in code with the kit's material, so it is lit and built like every kit part.</summary>
+        public GameObject SpawnMesh(string name, Mesh mesh, Transform parent, Color color, float smoothness = 0.2f)
+        {
+            var visual = new GameObject(name);
+            visual.transform.SetParent(parent, false);
+            visual.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = visual.AddComponent<MeshRenderer>();
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (_template != null) renderer.sharedMaterial = _template;
+            else ApplyTemplate(visual);
+            Paint(visual, color, smoothness);
+            return visual;
+        }
+
         public GameObject Spawn(string part, Transform parent, Color color, float smoothness = 0.45f)
         {
             var holder = new GameObject(part);

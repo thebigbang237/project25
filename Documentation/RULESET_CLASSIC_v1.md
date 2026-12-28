@@ -88,4 +88,4 @@ Legend: **CONFIRMED** = stated by the owner. **PROPOSED** = recommendation await
 
 ## Dice: help for a stuck player — CONFIRMED (owner, 2026-12-25)
 
-Every movement roll is a plain die, except: when the player about to roll could move with nothing but a six, the chance of a six is 1 in 3 instead of 1 in 6. The rule depends only on the board position, applies equally to every player and bot, and is shown on screen when it applies. Checkpoint and duel rolls are always plain. A "three tries per turn" rule was considered and rejected by the owner.
+Every movement roll is a plain die, except: when the player about to roll could move with nothing but a six, the chance of a six is 1 in 3 instead of 1 in 6. The rule depends only on the board position, applies equally to every player and bot. It is not announced on screen (owner decision, 2026-12-25). Checkpoint and duel rolls are always plain. A "three tries per turn" rule was considered and rejected by the owner.

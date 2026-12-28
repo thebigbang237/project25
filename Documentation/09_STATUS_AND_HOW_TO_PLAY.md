@@ -86,7 +86,7 @@ The game is mostly dice, so these gaps are about as large as choice of pawn alon
 
 ## Help for a stuck player (owner decision, 2026-12-25)
 
-When the player about to roll could move with nothing but a six (all pawns at home, or every pawn held behind an opposing tower), the chance of a six rises from 1 in 6 to 1 in 3. The screen says so when it applies ("Stuck: better odds of a six"). It depends only on the board, is identical for every seat, human or bot, and never looks at who is ahead. Duel dice are always plain. Code: `Core/DiceModel.cs`, value `RulesetConfig.StuckSixChancePercent` (0 switches it off).
+When the player about to roll could move with nothing but a six (all pawns at home, or every pawn held behind an opposing tower), the chance of a six rises from 1 in 6 to 1 in 3. It is not announced on screen (owner decision). It depends only on the board, is identical for every seat, human or bot, and never looks at who is ahead. Duel dice are always plain. Code: `Core/DiceModel.cs`, value `RulesetConfig.StuckSixChancePercent` (0 switches it off).
 
 Simulation, Normal bots, 1000 matches per row:
 
@@ -99,13 +99,64 @@ Simulation, Normal bots, 1000 matches per row:
 
 The waits that remain are mostly at the end of the route, where a pawn needs one exact number to reach 25. That is not covered by this rule.
 
+## Winning modes (Milestone 2)
+
+The **Mode** button on the start screen cycles three modes:
+
+- **First home wins** (Classic): the match ends when one player has completed every pawn.
+- **Play for every place**: finishers wait while the others play on for 2nd, 3rd... The last player left is the loser. (`RulesetConfig.PlayToLastPlace`)
+- **Knockout** (3 or 4 players): each round is played for every place, the loser of the round is out (their seat stays on screen, dimmed, with no pawns), and the rest start a new round until a two-player final. Code: `Application/KnockoutSeries.cs`.
+
+How much longer playing on is (Normal bots, median movement rolls, 1000 matches):
+
+| Setup | First player finishes | Only the loser is left |
+|---|---|---|
+| 3 players, 4 pawns | 239 | 291 |
+| 4 players, 4 pawns | 360 | 483 |
+| 3 players, 2 pawns | 102 | 136 |
+| 4 players, 2 pawns | 141 | 223 |
+
+A four-player Knockout with four pawns each is three long rounds; two pawns each is the comfortable setting.
+
+## Special tiles (Milestone 2)
+
+The **Tiles** button on the start screen switches them on. Each match then gets 5 tiles in random places (never on spaces 1, 2, 7 or 22–25, never next to each other). The layout is part of the match state, so online the server will own it. A tile acts only on a pawn that arrives by a dice move; effects never chain.
+
+| Tile | Code on board | Ring | Effect |
+|---|---|---|---|
+| Boost | +3 | orange | Jumps 3 spaces ahead (captures there as usual). Does nothing if a tower is in the way. |
+| Roll again | x2 | yellow | The player rolls again. |
+| Shield | SH | cyan | The pawn carries a shield (its emblem turns cyan). The next capture only knocks it back to the nearest free space behind, and the shield is gone. |
+| Safe ground | OK | green | A lone pawn standing here cannot be landed on. It can be passed. |
+| Trap | -3 | red | Slides back 3 spaces (lands by the usual rules; never onto a tower). |
+| Swap | <> | magenta | Trades places with the nearest lone opposing pawn ahead (not towers, not pawns on safe ground). |
+| Mystery | ? | silver | About one tile in four starts face-down and is revealed by the first pawn to land on it. |
+
+Simulation, Hard bots, 1000 matches per row:
+
+| Players | Tiles | Median turns | Tile effects per match | Lead changes | Seat wins (min–max) |
+|---|---|---|---|---|---|
+| 2 | 0 | 115 | 0 | 5.8 | 48–52% |
+| 2 | 5 | 110 | 19 | 7.0 | 45–55% |
+| 4 | 0 | 301 | 0 | 14.3 | 22–28% |
+| 4 | 5 | 280 | 47 | 15.6 | 23–27% |
+
+Each tile has its own sound (`TileBoost`, `TileTrap`, `TileShield`, `TileSwap`, `TileBonus`, `TileReveal`, `ShieldBreak`), replaceable like the others.
+
+## Themes and tile icons (Milestone 2)
+
+- **Themes:** Settings (from the start screen) has a **Board** button that cycles Classic (navy, gold, cream), Savanna (terracotta, ivory, deep green, sunset sky) and Night (charcoal, teal, pink, night sky). The choice is saved. Changing it rebuilds the scene on the spot, which is why the button is hidden while a match is paused. A theme is one method in `Presentation/Board/BoardTheme.cs`; adding another means copying one and changing colours, then raising `BoardTheme.Count`.
+- **Tile icons:** special tiles now show an icon instead of a text code: double arrow up (Boost), double arrow down (Trap), circular arrow (Roll again), shield, tick (Safe ground), opposite arrows (Swap); Mystery keeps its "?". The icons are flat meshes made in code (`Presentation/Board/TileIcons.cs`), tinted from the tile colour, so they need no art files. They are placeholders an artist can replace.
+- `Project > Play Theme Test` shows a tiles board in every theme and saves `Logs/shots/theme-0..2.png`.
+- **Not done:** a proper typeface (it needs a font file, which is a licensing and binary-file decision for the owner) and icons for the interface buttons.
+
 ## What the prototype deliberately is not
 - No saving of matches in progress or online play yet.
 - The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface and icons are still to come.
 - Player four is purple rather than yellow so it stays readable on the gold half of the board.
 
 ## Verified so far
-- All rules tests pass in Unity 6000.7.1f1 (53 at the last run).
+- All rules tests pass in Unity 6000.7.1f1 (73 at the last run).
 - 6000 simulated matches finished without a stall.
 - A four-bot match ran to completion in Play mode with no runtime errors.
 - Human roll, home-pad tap and destination tap were exercised in Play mode.

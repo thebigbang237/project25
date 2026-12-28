@@ -58,30 +58,33 @@ namespace Game.Core.Simulation
             // Nothing moves; the pawn only gets a one-in-six chance of jumping the tower on the next roll.
             if (action.Type == ActionType.WaitAtGate) return 1.0;
 
-            int from = action.Type == ActionType.Move ? action.From : 0;
-            int to = action.To;
-            double score = to - from;
-            if (from == 0) score += DeployBonus;
+            // Play the move on a copy of the board and compare the whole position before and after, so that
+            // captures, broken towers, rescued pawns and special tiles are all counted as they really land.
+            var step = RulesEngine.ApplyAction(state, config, action);
+            if (!step.Ok) return double.NegativeInfinity;
+            var next = step.State;
 
-            if (to == config.CheckpointSpace)
+            double score = MatchSimulator.Progress(next, config, me) - MatchSimulator.Progress(state, config, me);
+            if (action.Type != ActionType.Move) score += DeployBonus;
+            if (action.To == config.CheckpointSpace)
             {
                 // The duel is a coin flip between finishing the pawn and a short step back. Always worth having.
                 score += CheckpointBonus;
             }
 
-            int victimCount;
-            int victim = state.OpponentAt(me, to, out victimCount);
-            if (victim >= 0 && victimCount < config.MinTowerSize)
+            // What the move costs the others: pawns sent home, and ground they lose.
+            double share = state.PlayerCount == 2 ? 1.0 : 0.7;
+            for (int other = 0; other < state.PlayerCount; other++)
             {
-                double share = state.PlayerCount == 2 ? 1.0 : 0.7;
-                score += share * (CaptureBase + CaptureProgressWeight * to);
+                if (other == me) continue;
+                int sentHome = next.CountWithStatus(other, PawnStatus.Home) - state.CountWithStatus(other, PawnStatus.Home);
+                int lost = MatchSimulator.Progress(state, config, other) - MatchSimulator.Progress(next, config, other);
+                score += share * (CaptureBase * sentHome + CaptureProgressWeight * lost);
             }
 
-            // Compare the whole position before and after the move, so that a broken tower, a rescued
-            // pawn or a captured threat are all counted the way they will really stand.
-            var step = RulesEngine.ApplyAction(state, config, action);
-            if (!step.Ok) return double.NegativeInfinity;
-            var next = step.State;
+            // Tile extras: another roll, or a shield picked up.
+            if (next.Phase == TurnPhase.AwaitingRoll && next.ActivePlayer == me && state.CurrentRoll != config.ExtraTurnRoll) score += 3.0;
+            if (action.Type == ActionType.Move && next.GetPawn(me, action.Pawn).Shielded && !state.GetPawn(me, action.Pawn).Shielded) score += 2.0;
 
             score += RiskWeight * (TotalExposure(state, config, me) - TotalExposure(next, config, me));
             score += BlockWeight * (TowerBlocking(next, config, me) - TowerBlocking(state, config, me));

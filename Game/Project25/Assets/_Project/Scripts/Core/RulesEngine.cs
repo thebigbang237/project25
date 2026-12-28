@@ -100,6 +100,7 @@ namespace Game.Core
 
             var s = state.Clone();
             var events = new List<GameEvent>(6);
+            bool rollAgain = false;
 
             switch (action.Type)
             {
@@ -119,6 +120,7 @@ namespace Game.Core
                     s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To));
                     events.Add(new GameEvent(GameEventType.PawnJumpedGate, player, action.Pawn, 0, action.To));
                     ResolveLanding(s, config, player, action.To, events);
+                    rollAgain = ApplyTile(s, config, player, action.Pawn, action.To, events);
                     break;
 
                 case ActionType.Move:
@@ -137,11 +139,22 @@ namespace Game.Core
                         return StepResult.Accepted(s, events);
                     }
 
-                    s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To));
+                    s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To, s.GetPawn(player, action.Pawn).Shielded));
                     events.Add(new GameEvent(GameEventType.PawnMoved, player, action.Pawn, action.From, action.To));
                     NoteTowerBroken(s, config, player, action.From, towerBefore, events);
                     ResolveLanding(s, config, player, action.To, events);
+                    rollAgain = ApplyTile(s, config, player, action.Pawn, action.To, events);
                     break;
+            }
+
+            if (rollAgain && s.CurrentRoll != config.ExtraTurnRoll)
+            {
+                // A Roll Again tile: same player, fresh roll. (A six already grants this.)
+                s.CurrentRoll = 0;
+                s.Phase = TurnPhase.AwaitingRoll;
+                events.Add(new GameEvent(GameEventType.ExtraRollGranted, player, value: 0));
+                s.Sequence++;
+                return StepResult.Accepted(s, events);
             }
 
             EndRoll(s, config, events);
@@ -171,12 +184,33 @@ namespace Game.Core
 
                 if (s.CountWithStatus(player, PawnStatus.Completed) == s.PawnsPerPlayer)
                 {
-                    s.Winner = player;
-                    s.Phase = TurnPhase.Finished;
+                    int place = s.ParticipantCount - s.PlayingCount + 1;
+                    s.Places[player] = place;
+                    events.Add(new GameEvent(GameEventType.PlayerFinished, player, value: place));
                     s.DuelPawn = -1;
                     s.CheckpointRoll = 0;
-                    s.CurrentRoll = 0;
-                    events.Add(new GameEvent(GameEventType.MatchWon, player));
+                    s.CurrentRoll = 0; // a finished player has nothing left to roll for
+
+                    bool over = !config.PlayToLastPlace || s.PlayingCount <= 1;
+                    if (over)
+                    {
+                        if (config.PlayToLastPlace)
+                        {
+                            // Whoever is still on the board takes the last place.
+                            for (int other = 0; other < s.PlayerCount; other++)
+                            {
+                                if (s.Places[other] != 0) continue;
+                                s.Places[other] = s.ParticipantCount;
+                                events.Add(new GameEvent(GameEventType.PlayerFinished, other, value: s.ParticipantCount));
+                            }
+                        }
+                        s.Winner = s.PlayerInPlace(1);
+                        s.Phase = TurnPhase.Finished;
+                        events.Add(new GameEvent(GameEventType.MatchWon, s.Winner));
+                        return;
+                    }
+
+                    EndRoll(s, config, events);
                     return;
                 }
             }
@@ -205,7 +239,7 @@ namespace Game.Core
         {
             int from = config.CheckpointSpace;
             int target = from - checkpointRoll;
-            while (target >= config.EntrySpace && LegalActionGenerator.IsOpposingTower(s, config, player, target))
+            while (target >= config.EntrySpace && LegalActionGenerator.CannotLandOn(s, config, player, target))
             {
                 target--;
             }
@@ -234,7 +268,16 @@ namespace Game.Core
                 for (int i = 0; i < s.PawnsPerPlayer; i++)
                 {
                     var p = s.GetPawn(opponent, i);
-                    if (p.Status == PawnStatus.OnRoute && p.Space == space)
+                    if (p.Status == PawnStatus.OnRoute && p.Space == space && p.Shielded)
+                    {
+                        // The shield takes the hit: the pawn drops back to the nearest space behind that is
+                        // empty or its owner's, and the shield is gone.
+                        int back = space - 1;
+                        while (back >= config.EntrySpace && OccupiedByOthers(s, opponent, back)) back--;
+                        s.SetPawn(opponent, i, back >= config.EntrySpace ? PawnState.OnRoute(back) : PawnState.AtHome);
+                        events.Add(new GameEvent(GameEventType.ShieldBroken, opponent, i, space, back >= config.EntrySpace ? back : 0, player));
+                    }
+                    else if (p.Status == PawnStatus.OnRoute && p.Space == space)
                     {
                         s.SetPawn(opponent, i, PawnState.AtHome);
                         events.Add(new GameEvent(GameEventType.PawnCaptured, opponent, i, space, 0, player));
@@ -247,6 +290,100 @@ namespace Game.Core
             {
                 events.Add(new GameEvent(GameEventType.TowerFormed, player, -1, space, space, own));
             }
+        }
+
+        private static bool OccupiedByOthers(GameState s, int owner, int space)
+        {
+            int count;
+            return s.OpponentAt(owner, space, out count) >= 0;
+        }
+
+        /// <summary>
+        /// Applies the special tile a pawn has just landed on by a dice move. Returns true when the tile
+        /// grants another roll. Tile effects never trigger further tiles.
+        /// </summary>
+        private static bool ApplyTile(GameState s, RulesetConfig config, int player, int pawn, int space, List<GameEvent> events)
+        {
+            var tile = s.TileAt(space);
+            if (tile == TileType.None) return false;
+            var me = s.GetPawn(player, pawn);
+            if (me.Status != PawnStatus.OnRoute || me.Space != space) return false;
+
+            if (s.Tiles[space] >= TileLayout.HiddenFlag)
+            {
+                s.Tiles[space] = (int)tile;
+                events.Add(new GameEvent(GameEventType.TileRevealed, player, pawn, space, space, (int)tile));
+            }
+            events.Add(new GameEvent(GameEventType.TileTriggered, player, pawn, space, space, (int)tile));
+
+            switch (tile)
+            {
+                case TileType.RollAgain:
+                    return true;
+
+                case TileType.Shield:
+                    if (!me.Shielded)
+                    {
+                        s.SetPawn(player, pawn, PawnState.OnRoute(space, true));
+                        events.Add(new GameEvent(GameEventType.ShieldGained, player, pawn, space, space));
+                    }
+                    return false;
+
+                case TileType.Boost:
+                {
+                    int target = space + config.TileBoostSpaces;
+                    if (target >= config.CheckpointSpace) return false;
+                    for (int between = space + 1; between < target; between++)
+                    {
+                        if (LegalActionGenerator.IsOpposingTower(s, config, player, between)) return false;
+                    }
+                    if (LegalActionGenerator.CannotLandOn(s, config, player, target)) return false;
+                    ShiftPawn(s, config, player, pawn, space, target, events);
+                    return false;
+                }
+
+                case TileType.Trap:
+                {
+                    int target = space - config.TileTrapSpaces;
+                    while (target >= config.EntrySpace && LegalActionGenerator.CannotLandOn(s, config, player, target)) target--;
+                    ShiftPawn(s, config, player, pawn, space, target < config.EntrySpace ? 0 : target, events);
+                    return false;
+                }
+
+                case TileType.Swap:
+                {
+                    // A pawn that has just joined its own pawns here stays with them.
+                    if (s.CountAt(player, space) > 1) return false;
+                    for (int ahead = space + 1; ahead < config.CheckpointSpace; ahead++)
+                    {
+                        int count;
+                        int other = s.OpponentAt(player, ahead, out count);
+                        if (other < 0) continue;
+                        if (count >= config.MinTowerSize || s.TileAt(ahead) == TileType.Safe) continue;
+                        for (int i = 0; i < s.PawnsPerPlayer; i++)
+                        {
+                            var theirs = s.GetPawn(other, i);
+                            if (theirs.Status != PawnStatus.OnRoute || theirs.Space != ahead) continue;
+                            s.SetPawn(player, pawn, PawnState.OnRoute(ahead, me.Shielded));
+                            s.SetPawn(other, i, PawnState.OnRoute(space, theirs.Shielded));
+                            events.Add(new GameEvent(GameEventType.PawnsSwapped, player, pawn, space, ahead, other * 10 + i));
+                            return false;
+                        }
+                    }
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        private static void ShiftPawn(GameState s, RulesetConfig config, int player, int pawn, int from, int to, List<GameEvent> events)
+        {
+            int ownBefore = s.CountAt(player, from);
+            bool shield = s.GetPawn(player, pawn).Shielded;
+            s.SetPawn(player, pawn, to > 0 ? PawnState.OnRoute(to, shield) : PawnState.AtHome);
+            events.Add(new GameEvent(GameEventType.PawnShifted, player, pawn, from, to));
+            NoteTowerBroken(s, config, player, from, ownBefore, events);
+            if (to > 0) ResolveLanding(s, config, player, to, events);
         }
 
         private static void NoteTowerBroken(GameState s, RulesetConfig config, int player, int space, int countBefore, List<GameEvent> events)
@@ -272,7 +409,8 @@ namespace Game.Core
                 return;
             }
 
-            s.ActivePlayer = (s.ActivePlayer + 1) % s.PlayerCount;
+            do { s.ActivePlayer = (s.ActivePlayer + 1) % s.PlayerCount; }
+            while (!s.IsPlaying(s.ActivePlayer));
             s.RollsThisTurn = 0;
             s.GatePawn = -1;
             events.Add(new GameEvent(GameEventType.TurnPassed, s.ActivePlayer));

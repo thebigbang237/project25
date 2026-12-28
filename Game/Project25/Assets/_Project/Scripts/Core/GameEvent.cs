@@ -22,6 +22,19 @@ namespace Game.Core
         ExtraRollGranted,
         TurnPassed,
         MatchWon,
+        /// <summary>A player completed every pawn (or was the last one left). Value = finishing place.</summary>
+        PlayerFinished,
+        /// <summary>A pawn set off a special tile. From = the tile's space, Value = <see cref="TileType"/>. Sent even when the effect could not happen.</summary>
+        TileTriggered,
+        /// <summary>A face-down tile was turned over. From = space, Value = its real type.</summary>
+        TileRevealed,
+        /// <summary>A tile moved the pawn (boost or trap). From/To = spaces (To 0 = sent home).</summary>
+        PawnShifted,
+        /// <summary>Two pawns traded places. Player/Pawn at From goes to To; Value = other player * 10 + other pawn.</summary>
+        PawnsSwapped,
+        ShieldGained,
+        /// <summary>A shielded pawn was hit: Player = its owner, it drops From -> To (0 = home) and loses the shield. Value = attacker.</summary>
+        ShieldBroken,
     }
 
     /// <summary>

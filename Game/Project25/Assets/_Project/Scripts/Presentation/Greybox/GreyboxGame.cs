@@ -31,8 +31,8 @@ namespace Game.Presentation.Greybox
         private const float TileTop = ClassicKit.TileHeight;
         private const float PadTop = ClassicKit.PadHeight;
 
-        private static readonly BoardTheme Theme = BoardTheme.Classic();
-        private static readonly Color[] PlayerColors = Theme.Players;
+        private static BoardTheme Theme = BoardTheme.Classic();
+        private static Color[] PlayerColors { get { return Theme.Players; } }
         private static readonly Color ButtonColor = new Color(0.16f, 0.20f, 0.36f);
         private static readonly Color GoColor = new Color(0.13f, 0.62f, 0.32f);
         private static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.14f, 0.92f);
@@ -107,6 +107,33 @@ namespace Game.Presentation.Greybox
         private int _menuPlayers = 4;
         private int _menuPawns = 4;
         private BotLevel _menuBots = BotLevel.Normal;
+        private int _menuMode; // 0 first finisher wins, 1 play on for every place, 2 knockout series
+        private KnockoutSeries _series;
+        private bool _autoSeries;
+        private Text _modeLabel;
+        private Text _tilesLabel;
+        private Text _themeLabel;
+        private Button _themeButton;
+        private Transform[] _tileTops;
+        private readonly List<GameObject> _tileIcons = new List<GameObject>();
+        private bool _menuTiles;
+        private const int TilesPerBoard = 5;
+        private Renderer[] _ringRenderers;
+        private TextMesh[] _tileLabels;
+        private Renderer[,] _emblems;
+
+        private static readonly Color[] TileColors =
+        {
+            Color.clear,
+            new Color(1.00f, 0.62f, 0.10f), // boost: orange
+            new Color(1.00f, 0.86f, 0.20f), // roll again: yellow
+            new Color(0.25f, 0.80f, 1.00f), // shield: cyan
+            new Color(0.35f, 0.85f, 0.45f), // safe: green
+            new Color(0.90f, 0.20f, 0.25f), // trap: red
+            new Color(0.85f, 0.40f, 0.95f), // swap: magenta
+            new Color(0.80f, 0.80f, 0.85f), // mystery: silver
+        };
+        private static readonly string[] TileCodes = { "", "+3", "x2", "SH", "OK", "-3", "<>", "?" };
         private readonly SeatKind[] _menuSeats = { SeatKind.Human, SeatKind.Bot, SeatKind.Bot, SeatKind.Bot };
 
         private GameObject _gameOverPanel;
@@ -175,7 +202,24 @@ namespace Game.Presentation.Greybox
         private static void Boot()
         {
             if (SceneManager.GetActiveScene().name != SceneName) return;
+            GameSettings.Load();
+            Theme = BoardTheme.ByIndex(GameSettings.Theme);
             new GameObject("GreyboxGame").AddComponent<GreyboxGame>();
+        }
+
+        // A new theme recolours everything that was built at start-up, so the scene is simply built again.
+        private static bool _rebooting;
+        private void ApplyTheme(int index)
+        {
+            GameSettings.Theme = ((index % BoardTheme.Count) + BoardTheme.Count) % BoardTheme.Count;
+            GameSettings.Save();
+            Time.timeScale = 1f;
+            if (!_rebooting)
+            {
+                _rebooting = true;
+                SceneManager.sceneLoaded += (scene, mode) => { if (_rebooting) { _rebooting = false; Boot(); } };
+            }
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
         }
 
         private static string PlayerName(int player)
@@ -245,7 +289,43 @@ namespace Game.Presentation.Greybox
                 _menuPawns = 4;
                 for (int i = 0; i < _menuSeats.Length; i++) _menuSeats[i] = SeatKind.Bot;
                 _menuBots = BotLevel.Hard; // exercises the newest bot code; not saved
+                _menuTiles = true;
+                _devShots = true;
+                System.IO.Directory.CreateDirectory("Logs/shots");
                 StartMatch();
+                Time.timeScale = 8f;
+            }
+            else if (PlayerPrefs.GetString(ScenarioPrefKey, "").StartsWith("theme"))
+            {
+                // Walks through every theme by rebuilding the scene, with a screenshot of a tiles board in each.
+                int step = int.Parse(PlayerPrefs.GetString(ScenarioPrefKey).Substring(5));
+                _audio.Muted = true;
+                _audio.ApplySettings();
+                _devShots = true;
+                System.IO.Directory.CreateDirectory("Logs/shots");
+                _menuPlayers = 4;
+                _menuTiles = true;
+                _menuMode = 0;
+                for (int i = 0; i < _menuSeats.Length; i++) _menuSeats[i] = SeatKind.Bot;
+                StartFromMenu(); // stops every running coroutine, so the tour starts after it
+                Time.timeScale = 8f;
+                StartCoroutine(ThemeTour(step));
+            }
+            else if (PlayerPrefs.GetString(ScenarioPrefKey, "") == "knockout")
+            {
+                // Four bots, two pawns each, play a whole knockout series; rounds advance by themselves.
+                PlayerPrefs.DeleteKey(ScenarioPrefKey);
+                _menuPlayers = 4;
+                _menuPawns = 2;
+                _menuMode = 2;
+                _menuTiles = true;
+                for (int i = 0; i < _menuSeats.Length; i++) _menuSeats[i] = SeatKind.Bot;
+                _audio.Muted = true;
+                _audio.ApplySettings();
+                _devShots = true;
+                _autoSeries = true;
+                System.IO.Directory.CreateDirectory("Logs/shots");
+                StartFromMenu();
                 Time.timeScale = 8f;
             }
             else if (PlayerPrefs.GetString(ScenarioPrefKey, "") == "duel")
@@ -462,6 +542,9 @@ namespace Game.Presentation.Greybox
             }
 
             _tiles = new TileView[ClassicBoardLayout.SpaceCount + 1];
+            _ringRenderers = new Renderer[ClassicBoardLayout.SpaceCount + 1];
+            _tileLabels = new TextMesh[ClassicBoardLayout.SpaceCount + 1];
+            _tileTops = new Transform[ClassicBoardLayout.SpaceCount + 1];
             for (int space = 1; space <= ClassicBoardLayout.SpaceCount; space++)
             {
                 bool checkpoint = space == ClassicBoardLayout.SpaceCount;
@@ -489,6 +572,9 @@ namespace Game.Presentation.Greybox
                 var tile = holder.AddComponent<TileView>();
                 tile.Setup(space, top, label);
                 _tiles[space] = tile;
+                _ringRenderers[space] = ring.GetComponentInChildren<Renderer>();
+                _tileLabels[space] = label.GetComponent<TextMesh>();
+                _tileTops[space] = top;
             }
 
             for (int player = 0; player < 4; player++)
@@ -629,19 +715,22 @@ namespace Game.Presentation.Greybox
                 int seat = i;
                 _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 304f - i * 108f), size, "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
             }
-            _ui.MakeButton("Bots", t, GreyboxUi.Middle, new Vector2(0f, -128f), size, "", 34, ButtonColor, CycleBots, out _botsLabel);
+            var half = new Vector2(312f, 96f);
+            _ui.MakeButton("Bots", t, GreyboxUi.Middle, new Vector2(-164f, -128f), half, "", 28, ButtonColor, CycleBots, out _botsLabel);
+            _ui.MakeButton("Tiles", t, GreyboxUi.Middle, new Vector2(164f, -128f), half, "", 28, ButtonColor, ToggleTiles, out _tilesLabel);
             _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -236f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
-            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -380f), new Vector2(640f, 140f), "", 60, GoColor, StartFromMenu, out _startLabel);
-            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -520f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
-            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -770f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
+            _ui.MakeButton("Mode", t, GreyboxUi.Middle, new Vector2(0f, -344f), size, "", 34, ButtonColor, CycleMode, out _modeLabel);
+            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -480f), new Vector2(640f, 130f), "", 60, GoColor, StartFromMenu, out _startLabel);
+            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -612f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
+            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -860f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
         }
 
         private void BuildGameOver()
         {
-            var panel = _ui.FullScreenPanel("Game Over Panel", new Color(0.03f, 0.04f, 0.08f, 0.9f));
+            var panel = _ui.FullScreenPanel("Game Over Panel", new Color(0.03f, 0.04f, 0.08f, 0.97f));
             _gameOverPanel = panel.gameObject;
             _gameOverText = _ui.Label("Result", panel.transform, GreyboxUi.Middle, new Vector2(0f, 200f), new Vector2(1000f, 500f), 56, TextAnchor.MiddleCenter, Color.white, true);
-            _ui.MakeButton("Again", panel.transform, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(640f, 140f), "", 52, GoColor, ShowMenu, out _newGameLabel);
+            _ui.MakeButton("Again", panel.transform, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(640f, 140f), "", 52, GoColor, AfterGameOver, out _newGameLabel);
             _gameOverPanel.SetActive(false);
         }
 
@@ -653,13 +742,16 @@ namespace Game.Presentation.Greybox
             _settingsLanguageLabel.text = Loc.T("language", Loc.LanguageName);
             _musicLabel.text = Loc.T("set_music", Loc.T(GameSettings.MusicOn ? "on" : "off"));
             _soundLabel.text = Loc.T("set_sound", Loc.T(GameSettings.SoundOn ? "on" : "off"));
+            _themeLabel.text = Loc.T("set_theme", Loc.T("theme_" + GameSettings.Theme));
             _motionLabel.text = Loc.T("set_motion", Loc.T(GameSettings.ReducedMotion ? "on" : "off"));
             _settingsTitle.text = Loc.T(_pausedMatch ? "paused" : "settings");
             _closeLabel.text = Loc.T(_pausedMatch ? "resume" : "close");
             _quitLabel.text = Loc.T("quit_match");
             _playersLabel.text = Loc.T("players", _menuPlayers);
             _pawnsLabel.text = Loc.T(_menuPawns == 4 ? "pawns_classic" : "pawns_quick", _menuPawns);
-            _botsLabel.text = Loc.T("bots", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
+            _modeLabel.text = Loc.T(_menuMode == 0 ? "mode_classic" : _menuMode == 1 ? "mode_ranked" : "mode_knockout");
+            _tilesLabel.text = Loc.T(_menuTiles ? "tiles_on" : "tiles_off");
+            _botsLabel.text = Loc.T("bots_short", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
             _startLabel.text = Loc.T("start");
             _howToLabel.text = Loc.T("how_to_play");
             _lessonSkipLabel.text = Loc.T("skip");
@@ -699,8 +791,9 @@ namespace Game.Presentation.Greybox
             _ui.MakeButton("Sound", t, GreyboxUi.Middle, new Vector2(0f, 230f), size, "", 38, ButtonColor, () => ChangeSetting(1), out _soundLabel);
             _ui.MakeButton("Motion", t, GreyboxUi.Middle, new Vector2(0f, 110f), size, "", 38, ButtonColor, () => ChangeSetting(2), out _motionLabel);
             _ui.MakeButton("Language", t, GreyboxUi.Middle, new Vector2(0f, -10f), size, "", 38, ButtonColor, ToggleLanguage, out _settingsLanguageLabel);
-            _ui.MakeButton("Close", t, GreyboxUi.Middle, new Vector2(0f, -220f), new Vector2(700f, 140f), "", 56, GoColor, CloseSettings, out _closeLabel);
-            _quitButton = _ui.MakeButton("Quit", t, GreyboxUi.Middle, new Vector2(0f, -400f), size, "", 34, new Color(0.45f, 0.16f, 0.16f), QuitMatch, out _quitLabel);
+            _themeButton = _ui.MakeButton("Theme", t, GreyboxUi.Middle, new Vector2(0f, -130f), size, "", 38, ButtonColor, () => ApplyTheme(GameSettings.Theme + 1), out _themeLabel);
+            _ui.MakeButton("Close", t, GreyboxUi.Middle, new Vector2(0f, -320f), new Vector2(700f, 140f), "", 56, GoColor, CloseSettings, out _closeLabel);
+            _quitButton = _ui.MakeButton("Quit", t, GreyboxUi.Middle, new Vector2(0f, -500f), size, "", 34, new Color(0.45f, 0.16f, 0.16f), QuitMatch, out _quitLabel);
             _settingsPanel.SetActive(false);
         }
 
@@ -710,6 +803,7 @@ namespace Game.Presentation.Greybox
             _pausedMatch = duringMatch;
             if (duringMatch) Time.timeScale = 0f;
             _quitButton.gameObject.SetActive(duringMatch);
+            _themeButton.gameObject.SetActive(!duringMatch); // changing theme rebuilds the board, so not mid-match
             _settingsPanel.transform.SetAsLastSibling();
             _settingsPanel.SetActive(true);
             RefreshTexts();
@@ -749,6 +843,56 @@ namespace Game.Presentation.Greybox
         private void ToggleSeat(int seat)
         {
             _menuSeats[seat] = _menuSeats[seat] == SeatKind.Human ? SeatKind.Bot : SeatKind.Human;
+            RefreshTexts();
+        }
+
+        private void ToggleTiles()
+        {
+            _menuTiles = !_menuTiles;
+            RefreshTexts();
+        }
+
+        // Colours the ring of every special tile and puts its icon on the space in place of the number.
+        private void ApplyTileVisuals()
+        {
+            foreach (var icon in _tileIcons) if (icon != null) Destroy(icon);
+            _tileIcons.Clear();
+
+            var s = _match.State;
+            for (int space = 1; space <= ClassicBoardLayout.SpaceCount; space++)
+            {
+                var type = s.VisibleTileAt(space);
+                bool checkpoint = space == ClassicBoardLayout.SpaceCount;
+                if (_ringRenderers[space] != null) _ringRenderers[space].material.color = type == TileType.None ? Theme.TileRing : TileColors[(int)type];
+                if (_tileLabels[space] == null || checkpoint) continue;
+
+                var mesh = TileIcons.For(type);
+                _tileLabels[space].text = type == TileType.None ? space.ToString() : mesh == null ? TileCodes[(int)type] : "";
+                if (mesh == null) continue;
+
+                var icon = _kit.SpawnMesh("Tile Icon", mesh, _tileTops[space], Color.Lerp(TileColors[(int)type], Theme.Ink, 0.55f));
+                icon.transform.localPosition = new Vector3(0f, TileTop + 0.004f, 0f);
+                icon.transform.localScale = Vector3.one * 1.15f;
+                _tileIcons.Add(icon);
+            }
+        }
+
+        private void RefreshShields()
+        {
+            var s = _match.State;
+            var shielded = new Color(0.25f, 0.85f, 1f);
+            for (int p = 0; p < s.PlayerCount; p++)
+            {
+                for (int i = 0; i < s.PawnsPerPlayer; i++)
+                {
+                    if (_emblems[p, i] != null) _emblems[p, i].material.color = s.GetPawn(p, i).Shielded ? shielded : Theme.Emblem;
+                }
+            }
+        }
+
+        private void CycleMode()
+        {
+            _menuMode = (_menuMode + 1) % 3;
             RefreshTexts();
         }
 
@@ -821,7 +965,13 @@ namespace Game.Presentation.Greybox
                 bool bot = _match != null ? !_match.IsHuman(p) : _menuSeats[p] == SeatKind.Bot;
                 _chipName[p].text = PlayerName(p) + (bot ? "  <size=18>" + Loc.T("bot") + "</size>" : "");
 
-                if (_match != null)
+                if (_match != null && !_match.State.IsPlaying(p))
+                {
+                    int place = _match.State.PlaceOf(p);
+                    _chipInfo[p].text = place == GameState.Absent ? Loc.T("chip_out") : Loc.T("chip_place", place);
+                    if (place == GameState.Absent) _chipBack[p].color = PlayerColors[p] * 0.25f;
+                }
+                else if (_match != null)
                 {
                     var s = _match.State;
                     _chipInfo[p].text = Loc.T("status",
@@ -843,6 +993,7 @@ namespace Game.Presentation.Greybox
             _tutorial = false;
             _lessonPanel.SetActive(false);
             _previous.gameObject.SetActive(true);
+            _series = _menuMode == 2 && _menuPlayers > 2 ? new KnockoutSeries(_menuPlayers) : null;
             StartMatch();
         }
 
@@ -865,6 +1016,15 @@ namespace Game.Presentation.Greybox
 
             var config = RulesetConfig.ClassicV1();
             config.PawnsPerPlayer = pawnsEach;
+            if (!_tutorial && _scenarioState == null)
+            {
+                config.PlayToLastPlace = _menuMode != 0;
+                if (_series != null)
+                {
+                    _series.Configure(config);
+                    _scenarioState = _series.NewRoundState(config);
+                }
+            }
 
             IRandomSource dice = new SeededRandom((ulong)DateTime.UtcNow.Ticks);
             _scriptedDice = null;
@@ -877,10 +1037,17 @@ namespace Game.Presentation.Greybox
             // Scripted rolls (tutorial, tests) must come out exactly as written.
             if (_scriptedDice != null || _tutorial) config.StuckSixChancePercent = 0;
             // The tutorial is scripted around the Normal bot, so it keeps it whatever the menu says.
+            bool tiles = _menuTiles && !_tutorial && _scriptedDice == null;
+            if (tiles)
+            {
+                var layout = TileLayout.Generate(config, new SeededRandom((ulong)DateTime.UtcNow.Ticks ^ 0x7115UL), TilesPerBoard);
+                _scenarioState = (_scenarioState ?? GameState.CreateNew(config, seats.Length)).WithTiles(layout);
+            }
             _match = new LocalMatch(config, seats, dice, _scenarioState, _tutorial ? BotLevel.Normal : _menuBots);
             _scenarioState = null;
 
             BuildPawns();
+            ApplyTileVisuals();
             _dieCaption.text = "";
             UpdateTileOccupancy();
             RefreshStatus();
@@ -896,6 +1063,7 @@ namespace Game.Presentation.Greybox
             _pawnRoot = new GameObject("Pawns").transform;
             var s = _match.State;
             _pawns = new GameObject[s.PlayerCount, s.PawnsPerPlayer];
+            _emblems = new Renderer[s.PlayerCount, s.PawnsPerPlayer];
             for (int p = 0; p < s.PlayerCount; p++)
             {
                 for (int i = 0; i < s.PawnsPerPlayer; i++)
@@ -905,8 +1073,10 @@ namespace Game.Presentation.Greybox
                     // A different emblem per player so identity never depends on colour alone.
                     var emblem = _kit.Spawn(ClassicKit.EmblemPrefix + p, go.transform, Theme.Emblem, 0.5f);
                     emblem.transform.localPosition = new Vector3(0f, ClassicKit.PawnHeight - 0.004f, 0f);
+                    _emblems[p, i] = emblem.GetComponentInChildren<Renderer>();
 
                     go.transform.position = PawnTarget(s, p, i);
+                    go.SetActive(!s.IsAbsent(p)); // a seat that sits this round out shows no pawns
                     var collider = ClassicKit.AddCollider(go);
                     _tapTargets[collider] = new TapTarget { Kind = TapKind.Pawn, Player = p, Index = i };
                     _pawnColliders.Add(collider);
@@ -1041,8 +1211,7 @@ namespace Game.Presentation.Greybox
             }
 #endif
             // The number is already decided by the match; the die only shows it.
-            // When the stuck-player help applied, say so: the rule is public, not a hidden thumb on the scale.
-            _dieCaption.text = _match.LastRollBoosted && !checkpoint ? Loc.T("lucky_die") : "";
+            _dieCaption.text = "";
             if (value > 0)
             {
                 _audio.Play(Sfx.DiceShake);
@@ -1142,10 +1311,41 @@ namespace Game.Presentation.Greybox
                         yield return Wait(0.6f);
                         Say(e.To > 0 ? Loc.T("back_to", name, e.To) : Loc.T("back_home", name));
                         break;
+                    case GameEventType.TileRevealed:
+                        Say(Loc.T("tile_reveal"));
+                        _audio.Play(Sfx.TileReveal);
+                        yield return Wait(0.5f);
+                        ApplyTileVisuals();
+                        break;
+                    case GameEventType.TileTriggered:
+                        Say(Loc.T("tile_" + e.Value, name));
+                        _tiles[e.From].Bump(1.6f);
+                        _audio.Play(e.Value == 1 ? Sfx.TileBoost : e.Value == 2 ? Sfx.TileBonus : e.Value == 3 ? Sfx.TileShield
+                            : e.Value == 5 ? Sfx.TileTrap : e.Value == 6 ? Sfx.TileSwap : Sfx.Tap);
+                        yield return Wait(0.6f);
+                        break;
+                    case GameEventType.PawnShifted:
+                    case GameEventType.PawnsSwapped:
+                        yield return SyncPawns(0.35f);
+                        break;
+                    case GameEventType.ShieldBroken:
+                        Say(Loc.T("shield_break", name));
+                        _audio.Play(Sfx.ShieldBreak);
+                        yield return Wait(0.5f);
+                        break;
                     case GameEventType.ExtraRollGranted:
+                        if (e.Value == 0) break; // a Roll Again tile has already announced itself
                         Say(Loc.T("six_again", name));
                         _audio.Play(Sfx.SixAgain);
                         yield return Wait(0.25f);
+                        break;
+                    case GameEventType.PlayerFinished:
+                        if (_match.State.Phase != TurnPhase.Finished)
+                        {
+                            Say(Loc.T("finishes", name, e.Value));
+                            _audio.Play(Sfx.Victory, 1.15f, 0.8f);
+                            yield return Wait(1.2f);
+                        }
                         break;
                     case GameEventType.MatchWon:
                         Say(Loc.T("wins", name));
@@ -1162,6 +1362,7 @@ namespace Game.Presentation.Greybox
             }
 
             yield return SyncPawns(0.3f);
+            RefreshShields();
             UpdateTileOccupancy();
             RefreshStatus();
 
@@ -1258,17 +1459,96 @@ namespace Game.Presentation.Greybox
         {
             RefreshStatus();
             var s = _match.State;
-            var dice = new System.Text.StringBuilder();
-            for (int face = 1; face < _match.MovementRollCounts.Length; face++)
+            var text = new System.Text.StringBuilder();
+            int loser = _match.Config.PlayToLastPlace ? s.PlayerInPlace(s.ParticipantCount) : -1;
+            int eliminated = _series != null ? _series.Record(s) : -1;
+
+            if (_series != null && _series.IsOver)
             {
-                dice.Append(face).Append(": ").Append(_match.MovementRollCounts[face]).Append("   ");
+                text.Append(Colored(_series.Champion, Loc.T("champion", PlayerName(_series.Champion))));
             }
-            _gameOverText.text = "<color=#" + ColorUtility.ToHtmlStringRGB(PlayerColors[s.Winner]) + ">" + Loc.T("wins_title", PlayerName(s.Winner)) + "</color>\n\n<size=30>"
-                + Loc.T("stats", _match.TotalMovementRolls, dice) + "</size>";
+            else if (_series != null)
+            {
+                text.Append(Colored(eliminated, Loc.T("eliminated", PlayerName(eliminated))));
+                text.Append("\n<size=34>").Append(Loc.T("round_next", _series.Round, _series.TotalRounds)).Append("</size>");
+            }
+            else
+            {
+                text.Append(Colored(s.Winner, Loc.T("wins_title", PlayerName(s.Winner))));
+            }
+
+            if (_match.Config.PlayToLastPlace && s.ParticipantCount > 2)
+            {
+                text.Append("\n<size=36>");
+                for (int place = 1; place <= s.ParticipantCount; place++)
+                {
+                    int who = s.PlayerInPlace(place);
+                    if (who >= 0) text.Append("\n").Append(Colored(who, place + ". " + PlayerName(who)));
+                }
+                text.Append("</size>");
+            }
+            text.Append("\n\n<size=30>").Append(Loc.T("stats_rolls", _match.TotalMovementRolls)).Append("</size>");
+            _gameOverText.text = text.ToString();
+            _newGameLabel.text = Loc.T(_series != null && !_series.IsOver ? "next_round" : "new_game");
             _gameOverPanel.SetActive(true);
 #if UNITY_EDITOR
+            if (_series != null) DevLog("ROUND " + (_series.IsOver ? "FINAL" : (_series.Round - 1).ToString()) + " out=" + eliminated + " loser=" + loser + (_series.IsOver ? " SERIES FINISHED champion=" + _series.Champion : ""));
+            if (_autoSeries && _series != null && !_series.IsOver) StartCoroutine(AutoNextRound());
             DevLog("MATCH FINISHED " + DateTime.Now.ToString("HH:mm:ss") + " winner=" + s.Winner + " rolls=" + _match.TotalMovementRolls + " state=" + GameStateCodec.Encode(s));
 #endif
+        }
+
+        private IEnumerator ThemeTour(int step)
+        {
+            yield return new WaitForSecondsRealtime(4f);
+            Time.timeScale = 1f;
+            _devShots = true;
+            yield return Shot("theme-" + GameSettings.Theme);
+#if UNITY_EDITOR
+            DevLog("THEME " + GameSettings.Theme + " " + Theme.Name + " shown, step " + step);
+#endif
+
+            if (step + 1 < BoardTheme.Count)
+            {
+                PlayerPrefs.SetString(ScenarioPrefKey, "theme" + (step + 1));
+                ApplyTheme(GameSettings.Theme + 1);
+            }
+            else
+            {
+                PlayerPrefs.DeleteKey(ScenarioPrefKey);
+                PlayerPrefs.Save();
+#if UNITY_EDITOR
+                DevLog("THEME TOUR FINISHED");
+#endif
+                ApplyTheme(0); // leave the saved theme as Classic
+            }
+        }
+
+        private string Colored(int player, string text)
+        {
+            return "<color=#" + ColorUtility.ToHtmlStringRGB(PlayerColors[player]) + ">" + text + "</color>";
+        }
+
+        // The button on the result screen: the next knockout round, or back to the start screen.
+        private void AfterGameOver()
+        {
+            if (_series != null && !_series.IsOver)
+            {
+                StartMatch();
+                if (_autoSeries) Time.timeScale = 8f;
+            }
+            else
+            {
+                _series = null;
+                ShowMenu();
+            }
+        }
+
+        private IEnumerator AutoNextRound()
+        {
+            yield return Shot("k-round-" + (_series.Round - 1));
+            yield return new WaitForSecondsRealtime(0.5f);
+            AfterGameOver();
         }
 
         // ------------------------------------------------------------------ checkpoint duel
@@ -1564,6 +1844,7 @@ namespace Game.Presentation.Greybox
                 case MoveBlock.CrossesOpposingTower: return Loc.T("block_cross");
                 case MoveBlock.LandsOnOpposingTower: return Loc.T("block_land");
                 case MoveBlock.PawnCompleted: return Loc.T("block_done");
+                case MoveBlock.LandsOnSafePawn: return Loc.T("block_safe");
                 default: return Loc.T("block_other");
             }
         }

@@ -59,6 +59,10 @@ namespace Game.Core.Simulation
     public sealed class MatchResult
     {
         public int Winner = -1;
+        /// <summary>In play-to-last-place matches: the player who finished last. Otherwise -1.</summary>
+        public int Loser = -1;
+        /// <summary>Movement rolls made when the first player finished.</summary>
+        public int RollsAtFirstFinish;
         /// <summary>True when the roll limit was reached without a winner.</summary>
         public bool Stalled;
         public int MovementRolls;
@@ -72,6 +76,9 @@ namespace Game.Core.Simulation
         public int GateWaits;
         public int GateJumps;
         public int TowersFormed;
+        public int TileEffects;
+        /// <summary>How many times the lead (most progress) changed hands.</summary>
+        public int LeadChanges;
         public string FinalState;
     }
 
@@ -88,12 +95,14 @@ namespace Game.Core.Simulation
         }
 
         /// <summary>One policy per seat, so different kinds of player can be matched against each other.</summary>
-        public static MatchResult Play(RulesetConfig config, ulong seed, IActionPolicy[] policies, int rollLimit = DefaultRollLimit)
+        public static MatchResult Play(RulesetConfig config, ulong seed, IActionPolicy[] policies, int rollLimit = DefaultRollLimit, int tileCount = 0)
         {
             int playerCount = policies.Length;
             var random = new SeededRandom(seed);
             var state = GameState.CreateNew(config, playerCount);
+            if (tileCount > 0) state = state.WithTiles(TileLayout.Generate(config, random, tileCount));
             var result = new MatchResult();
+            int lastLeader = -1;
             var idle = new int[playerCount * 2]; // per player: current idle run, whether this turn moved anything
 
             while (state.Phase != TurnPhase.Finished)
@@ -119,11 +128,46 @@ namespace Game.Core.Simulation
                 if (!step.Ok) throw new System.InvalidOperationException("Simulation produced a rejected step: " + step.Error);
                 Tally(result, step.Events);
                 state = step.State;
+                int leader = Leader(state);
+                if (leader >= 0 && leader != lastLeader) { if (lastLeader >= 0) result.LeadChanges++; lastLeader = leader; }
             }
 
             result.Winner = state.Winner;
+            if (config.PlayToLastPlace && !result.Stalled) result.Loser = state.PlayerInPlace(state.ParticipantCount);
             result.FinalState = GameStateCodec.Encode(state);
             return result;
+        }
+
+        /// <summary>Total progress of a player's pawns (a completed pawn counts as the full route plus a little).</summary>
+        public static int Progress(GameState state, RulesetConfig config, int player)
+        {
+            int total = 0;
+            for (int i = 0; i < state.PawnsPerPlayer; i++)
+            {
+                var p = state.GetPawn(player, i);
+                if (p.Status == PawnStatus.OnRoute || p.Status == PawnStatus.AtCheckpoint) total += p.Space;
+                else if (p.Status == PawnStatus.Completed) total += config.CheckpointSpace;
+            }
+            return total;
+        }
+
+        // The player clearly in front, or -1 while it is tied.
+        private static int Leader(GameState state)
+        {
+            int best = -1, bestScore = -1; bool tie = false;
+            for (int p = 0; p < state.PlayerCount; p++)
+            {
+                int score = 0;
+                for (int i = 0; i < state.PawnsPerPlayer; i++)
+                {
+                    var pawn = state.GetPawn(p, i);
+                    if (pawn.Status == PawnStatus.Completed) score += 30;
+                    else if (pawn.Status != PawnStatus.Home) score += pawn.Space;
+                }
+                if (score > bestScore) { bestScore = score; best = p; tie = false; }
+                else if (score == bestScore) tie = true;
+            }
+            return tie ? -1 : best;
         }
 
         private static void TrackIdle(MatchResult result, GameState before, StepResult step, int[] idle)
@@ -147,6 +191,7 @@ namespace Game.Core.Simulation
                 switch (events[i].Type)
                 {
                     case GameEventType.DieRolled: result.MovementRolls++; break;
+                    case GameEventType.PlayerFinished: if (events[i].Value == 1) result.RollsAtFirstFinish = result.MovementRolls; break;
                     case GameEventType.TurnPassed: result.Turns++; break;
                     case GameEventType.RollForfeited: result.ForfeitedRolls++; break;
                     case GameEventType.PawnCaptured: result.Captures++; break;
@@ -155,6 +200,7 @@ namespace Game.Core.Simulation
                     case GameEventType.PawnWaitingAtGate: result.GateWaits++; break;
                     case GameEventType.PawnJumpedGate: result.GateJumps++; break;
                     case GameEventType.TowerFormed: result.TowersFormed++; break;
+                    case GameEventType.TileTriggered: result.TileEffects++; break;
                 }
             }
         }

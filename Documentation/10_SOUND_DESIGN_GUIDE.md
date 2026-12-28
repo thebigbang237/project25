@@ -34,6 +34,13 @@ Lengths are what the animations were timed against. Staying within about ±30% k
 | `Blocked` | Tapping a pawn that cannot move | 0.28 s | Gentle "no", not an alarm. |
 | `SixAgain` | A six grants another roll | 0.35 s | **Fixed.** The next roll can start right after. |
 | `Victory` | Match won | 2.60 s | Can be longer (up to about 5 s). |
+| `TileBoost` | A pawn lands on a Boost tile | 0.40 s | Rising, energetic. |
+| `TileTrap` | A pawn lands on a Trap tile | 0.45 s | Falling. |
+| `TileShield` | A pawn picks up a shield | 0.60 s | Bright ring. |
+| `TileSwap` | Two pawns trade places | 0.50 s | |
+| `TileBonus` | Roll Again tile | 0.35 s | The next roll can start right after. |
+| `TileReveal` | A mystery tile turns over | 0.35 s | Plays just before the tile's own sound. |
+| `ShieldBreak` | A shield absorbs a capture | 0.40 s | |
 
 Up to six effects can overlap, so avoid long reverb tails on the frequent ones (`Tap`, `Step`, `DiceLand`).
 

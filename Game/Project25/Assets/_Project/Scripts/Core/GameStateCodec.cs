@@ -10,7 +10,7 @@ namespace Game.Core
     /// </summary>
     public static class GameStateCodec
     {
-        private const string Header = "GS1";
+        private const string Header = "GS2";
 
         public static string Encode(GameState s)
         {
@@ -29,8 +29,12 @@ namespace Game.Core
             Append(sb, s.Sequence);
             for (int i = 0; i < s.Pawns.Length; i++)
             {
-                Append(sb, (int)s.Pawns[i].Status * 100 + s.Pawns[i].Space);
+                Append(sb, (s.Pawns[i].Shielded ? 1000 : 0) + (int)s.Pawns[i].Status * 100 + s.Pawns[i].Space);
             }
+            for (int i = 0; i < s.PlayerCount; i++) Append(sb, s.Places[i]);
+            int tileCount = s.Tiles == null ? 0 : s.Tiles.Length;
+            Append(sb, tileCount);
+            for (int i = 0; i < tileCount; i++) Append(sb, s.Tiles[i]);
             return sb.ToString();
         }
 
@@ -38,7 +42,7 @@ namespace Game.Core
         {
             if (text == null) throw new ArgumentNullException("text");
             var parts = text.Split(';');
-            if (parts.Length < 12 || parts[0] != Header) throw new FormatException("Not a GS1 game state.");
+            if (parts.Length < 12 || parts[0] != Header) throw new FormatException("Not a GS2 game state.");
 
             int i = 1;
             var s = new GameState();
@@ -55,12 +59,21 @@ namespace Game.Core
             s.Sequence = Read(parts, ref i);
 
             int pawnCount = s.PlayerCount * s.PawnsPerPlayer;
-            if (parts.Length != i + pawnCount) throw new FormatException("Pawn count does not match the header.");
+            if (parts.Length < i + pawnCount + s.PlayerCount + 1) throw new FormatException("Pawn count does not match the header.");
             s.Pawns = new PawnState[pawnCount];
             for (int p = 0; p < pawnCount; p++)
             {
                 int packed = Read(parts, ref i);
-                s.Pawns[p] = new PawnState((PawnStatus)(packed / 100), packed % 100);
+                s.Pawns[p] = new PawnState((PawnStatus)(packed % 1000 / 100), packed % 100, packed >= 1000);
+            }
+            s.Places = new int[s.PlayerCount];
+            for (int p = 0; p < s.PlayerCount; p++) s.Places[p] = Read(parts, ref i);
+            int tileCount = Read(parts, ref i);
+            if (parts.Length != i + tileCount) throw new FormatException("Tile count does not match.");
+            if (tileCount > 0)
+            {
+                s.Tiles = new int[tileCount];
+                for (int t = 0; t < tileCount; t++) s.Tiles[t] = Read(parts, ref i);
             }
             return s;
         }

@@ -47,6 +47,29 @@ namespace Game.EditorTools
             EditorApplication.EnterPlaymode();
         }
 
+        /// <summary>Shows a tiles board in every theme in turn; screenshots go to Logs/shots/theme-N.png.</summary>
+        [MenuItem("Project/Play Theme Test")]
+        public static void PlayThemes()
+        {
+            PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.SetInt("settings.theme", 0);
+            PlayerPrefs.SetString(GreyboxGame.ScenarioPrefKey, "theme0");
+            PlayerPrefs.Save();
+            EditorApplication.EnterPlaymode();
+        }
+
+        /// <summary>Four bots play a whole knockout series (two pawns each); result in Logs/dev-runtime.txt.</summary>
+        [MenuItem("Project/Play Knockout Test")]
+        public static void PlayKnockout()
+        {
+            PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.SetString(GreyboxGame.ScenarioPrefKey, "knockout");
+            PlayerPrefs.Save();
+            EditorApplication.EnterPlaymode();
+        }
+
         /// <summary>Runs all tutorial lessons automatically; screenshots go to Logs/shots.</summary>
         [MenuItem("Project/Play Tutorial Test")]
         public static void PlayTutorial()

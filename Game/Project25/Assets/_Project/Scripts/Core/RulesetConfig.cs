@@ -54,6 +54,14 @@ namespace Game.Core
 
         /// <summary>ASSUMED: dice rolled inside the checkpoint duel never grant extra turns.</summary>
         public bool DuelRollsGrantExtraTurn = false;
+        /// <summary>
+        /// False (Classic): the first player to complete every pawn wins and the match ends.
+        /// True: finishers wait while the others play on for second, third... The last player left is the loser.
+        /// </summary>
+        public bool PlayToLastPlace = false;
+        /// <summary>How far a Boost tile carries a pawn, and how far a Trap tile sends it back.</summary>
+        public int TileBoostSpaces = 3;
+        public int TileTrapSpaces = 3;
 
         public int EntrySpace { get { return 1; } }
         public int CheckpointSpace { get { return BoardLength; } }

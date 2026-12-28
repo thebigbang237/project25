@@ -52,5 +52,7 @@ namespace Game.Core
         CrossesOpposingTower = 5,
         LandsOnOpposingTower = 6,
         PawnBusy = 7,
+        /// <summary>A lone opposing pawn on a Safe tile cannot be landed on.</summary>
+        LandsOnSafePawn = 8,
     }
 }

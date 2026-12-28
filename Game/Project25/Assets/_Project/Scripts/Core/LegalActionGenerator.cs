@@ -50,6 +50,19 @@ namespace Game.Core
             return state.OpponentAt(player, space, out count) >= 0 && count >= config.MinTowerSize;
         }
 
+        /// <summary>True when an opposing pawn stands on a Safe tile there.</summary>
+        public static bool IsSafePawn(GameState state, int player, int space)
+        {
+            int count;
+            return state.TileAt(space) == TileType.Safe && state.OpponentAt(player, space, out count) >= 0;
+        }
+
+        /// <summary>A space this player's pawn may not end on: an opposing tower, or an opposing pawn on Safe ground.</summary>
+        public static bool CannotLandOn(GameState state, RulesetConfig config, int player, int space)
+        {
+            return IsOpposingTower(state, config, player, space) || IsSafePawn(state, player, space);
+        }
+
         private static MoveBlock CheckDeploy(GameState state, RulesetConfig config, int player, int pawn, int roll, out GameAction action)
         {
             action = default(GameAction);
@@ -116,6 +129,10 @@ namespace Game.Core
             if (destination < config.CheckpointSpace && IsOpposingTower(state, config, player, destination))
             {
                 return MoveBlock.LandsOnOpposingTower;
+            }
+            if (destination < config.CheckpointSpace && IsSafePawn(state, player, destination))
+            {
+                return MoveBlock.LandsOnSafePawn;
             }
 
             return MoveBlock.None;
