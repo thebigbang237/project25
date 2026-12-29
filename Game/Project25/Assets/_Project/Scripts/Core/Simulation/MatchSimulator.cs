@@ -114,7 +114,7 @@ namespace Game.Core.Simulation
                 }
 
                 StepResult step;
-                if (state.Phase == TurnPhase.AwaitingAction)
+                if (state.Phase == TurnPhase.AwaitingAction || state.Phase == TurnPhase.AwaitingSwapChoice)
                 {
                     var legal = LegalActionGenerator.Generate(state, config);
                     step = RulesEngine.ApplyAction(state, config, policies[state.ActivePlayer].Choose(state, config, legal, random));

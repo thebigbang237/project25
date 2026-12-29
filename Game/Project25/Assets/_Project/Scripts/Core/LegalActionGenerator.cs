@@ -9,6 +9,15 @@ namespace Game.Core
         public static List<GameAction> Generate(GameState state, RulesetConfig config)
         {
             var actions = new List<GameAction>(state.PawnsPerPlayer);
+            if (state.Phase == TurnPhase.AwaitingSwapChoice)
+            {
+                int from = state.GetPawn(state.ActivePlayer, state.SwapPawn).Space;
+                foreach (int target in SwapTargets(state, config, state.ActivePlayer, from))
+                {
+                    actions.Add(new GameAction(ActionType.Swap, state.SwapPawn, from, target));
+                }
+                return actions;
+            }
             if (state.Phase != TurnPhase.AwaitingAction) return actions;
 
             for (int pawn = 0; pawn < state.PawnsPerPlayer; pawn++)
@@ -48,6 +57,22 @@ namespace Game.Core
         {
             int count;
             return state.OpponentAt(player, space, out count) >= 0 && count >= config.MinTowerSize;
+        }
+
+        /// <summary>
+        /// Spaces holding a lone opposing pawn that a pawn on a Swap tile may trade places with: anywhere on the
+        /// route, ahead or behind, except towers and pawns on Safe ground.
+        /// </summary>
+        public static List<int> SwapTargets(GameState state, RulesetConfig config, int player, int fromSpace)
+        {
+            var targets = new List<int>();
+            for (int space = config.EntrySpace; space < config.CheckpointSpace; space++)
+            {
+                if (space == fromSpace || state.TileAt(space) == TileType.Safe) continue;
+                int count;
+                if (state.OpponentAt(player, space, out count) >= 0 && count < config.MinTowerSize) targets.Add(space);
+            }
+            return targets;
         }
 
         /// <summary>True when an opposing pawn stands on a Safe tile there.</summary>

@@ -12,6 +12,8 @@ namespace Game.Core
         WaitAtGate = 2,
         /// <summary>The pawn that waited at the gate leaves home and crosses the blocking tower.</summary>
         GateJump = 3,
+        /// <summary>On a Swap tile: trade places with the lone opposing pawn standing on To.</summary>
+        Swap = 4,
     }
 
     public readonly struct GameAction : IEquatable<GameAction>

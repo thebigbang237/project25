@@ -62,6 +62,16 @@ namespace Game.Core
                 bool hidden = kind != TileType.Safe && random.RollDie(4) == 1;
                 tiles[space] = (int)kind + (hidden ? HiddenFlag : 0);
             }
+
+            // A trap exactly one boost-length after a boost would only bounce the pawn straight back.
+            for (int s = first; s + config.TileBoostSpaces < tiles.Length; s++)
+            {
+                int ahead = s + config.TileBoostSpaces;
+                if (tiles[s] % HiddenFlag == (int)TileType.Boost && tiles[ahead] % HiddenFlag == (int)TileType.Trap)
+                {
+                    tiles[ahead] = tiles[ahead] - (int)TileType.Trap + (int)TileType.Shield;
+                }
+            }
             return tiles;
         }
     }

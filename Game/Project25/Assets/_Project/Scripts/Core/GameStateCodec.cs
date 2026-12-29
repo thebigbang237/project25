@@ -35,6 +35,7 @@ namespace Game.Core
             int tileCount = s.Tiles == null ? 0 : s.Tiles.Length;
             Append(sb, tileCount);
             for (int i = 0; i < tileCount; i++) Append(sb, s.Tiles[i]);
+            Append(sb, s.SwapPawn);
             return sb.ToString();
         }
 
@@ -69,12 +70,13 @@ namespace Game.Core
             s.Places = new int[s.PlayerCount];
             for (int p = 0; p < s.PlayerCount; p++) s.Places[p] = Read(parts, ref i);
             int tileCount = Read(parts, ref i);
-            if (parts.Length != i + tileCount) throw new FormatException("Tile count does not match.");
+            if (parts.Length != i + tileCount + 1) throw new FormatException("Tile count does not match.");
             if (tileCount > 0)
             {
                 s.Tiles = new int[tileCount];
                 for (int t = 0; t < tileCount; t++) s.Tiles[t] = Read(parts, ref i);
             }
+            s.SwapPawn = Read(parts, ref i);
             return s;
         }
 

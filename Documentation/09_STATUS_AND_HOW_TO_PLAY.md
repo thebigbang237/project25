@@ -132,7 +132,26 @@ The **Tiles** button on the start screen switches them on. Each match then gets 
 | Swap | <> | magenta | Trades places with the nearest lone opposing pawn ahead (not towers, not pawns on safe ground). |
 | Mystery | ? | silver | About one tile in four starts face-down and is revealed by the first pawn to land on it. |
 
-Simulation, Hard bots, 1000 matches per row:
+### Tile rules as revised on 2026-12-29 (owner decisions after play-testing)
+
+These replace the earlier "a tile acts only on a dice move, effects never chain" rule and the table's Shield and Swap wording above.
+
+1. **Every landing counts.** A pawn sets off the tile it lands on however it got there: dice, boost, trap, shield knock-back or a lost challenge.
+2. **Each tile works once per move.** A boost into a trap brings the pawn back to the boost, which has already worked, so it stops there. This is what ends every chain.
+3. **Forced landings follow the normal landing rules:** a lone opponent is sent home, the pawn joins its own pawns, and if the space holds an opposing tower or an opponent on safe ground the pawn goes one space further back.
+4. **Shield hit:** the pawn drops back exactly one space (rule 3 applies), loses the shield and sets off the tile there.
+5. **The shield survives the challenge.** It is lost only by absorbing a capture.
+6. **Swap is compulsory and chosen:** the player must pick a lone opposing pawn anywhere on the route, ahead or behind (not towers, not pawns on safe ground). The pawn stays only when there is nobody to swap with. The pawn moved onto the Swap tile sets nothing off; the player's pawn sets off the tile it arrives on, except another swap. A six still gives its extra roll afterwards. New phase `AwaitingSwapChoice`, new action `Swap`.
+7. **Off-turn pawns** (pushed onto a tile during someone else's turn) set off Boost, Trap and Shield, never Roll again or Swap.
+8. **Placement:** a trap may sit on space 3 and send a pawn home (kept on purpose for the surprise); a boost never sits past space 21; a trap is never exactly three spaces after a boost.
+9. **A boost blocked by a tower does nothing** (kept).
+10. **Safe ground holding an opponent** cannot be landed on, only passed.
+
+Also from that play-test: when only one move is possible the game now says so ("only one move possible") instead of silently playing it, and phones vibrate with the sounds (Android; switch in Settings; `Presentation/Audio/Haptics.cs`).
+
+Simulation with these rules, Hard bots, 1000 matches per row (5 tiles): 2 players 107 turns median, 17.6 tile effects, seat wins 49.8–50.2%; 4 players 275 turns, 43.4 tile effects, seat wins 23.0–26.7%. Hard beats Normal 57.3% with tiles.
+
+Earlier simulation (first tile rules), Hard bots, 1000 matches per row:
 
 | Players | Tiles | Median turns | Tile effects per match | Lead changes | Seat wins (min–max) |
 |---|---|---|---|---|---|
@@ -156,7 +175,7 @@ Each tile has its own sound (`TileBoost`, `TileTrap`, `TileShield`, `TileSwap`, 
 - Player four is purple rather than yellow so it stays readable on the gold half of the board.
 
 ## Verified so far
-- All rules tests pass in Unity 6000.7.1f1 (73 at the last run).
+- All rules tests pass in Unity 6000.7.1f1 (81 at the last run).
 - 6000 simulated matches finished without a stall.
 - A four-bot match ran to completion in Play mode with no runtime errors.
 - Human roll, home-pad tap and destination tap were exercised in Play mode.

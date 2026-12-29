@@ -113,6 +113,7 @@ namespace Game.Presentation.Greybox
         private Text _modeLabel;
         private Text _tilesLabel;
         private Text _themeLabel;
+        private Text _vibrationLabel;
         private Button _themeButton;
         private Transform[] _tileTops;
         private readonly List<GameObject> _tileIcons = new List<GameObject>();
@@ -372,7 +373,7 @@ namespace Game.Presentation.Greybox
             _menuPanel.SetActive(false);
             OpenSettings(true);
             yield return Shot("s1-pause");
-            for (int i = 0; i < 3; i++) { ChangeSetting(i); ChangeSetting(i); }
+            for (int i = 0; i < 4; i++) { ChangeSetting(i); ChangeSetting(i); }
             ToggleLanguage();
             ToggleLanguage();
             CloseSettings();
@@ -742,6 +743,7 @@ namespace Game.Presentation.Greybox
             _settingsLanguageLabel.text = Loc.T("language", Loc.LanguageName);
             _musicLabel.text = Loc.T("set_music", Loc.T(GameSettings.MusicOn ? "on" : "off"));
             _soundLabel.text = Loc.T("set_sound", Loc.T(GameSettings.SoundOn ? "on" : "off"));
+            _vibrationLabel.text = Loc.T("set_vibration", Loc.T(GameSettings.Vibration ? "on" : "off"));
             _themeLabel.text = Loc.T("set_theme", Loc.T("theme_" + GameSettings.Theme));
             _motionLabel.text = Loc.T("set_motion", Loc.T(GameSettings.ReducedMotion ? "on" : "off"));
             _settingsTitle.text = Loc.T(_pausedMatch ? "paused" : "settings");
@@ -791,9 +793,10 @@ namespace Game.Presentation.Greybox
             _ui.MakeButton("Sound", t, GreyboxUi.Middle, new Vector2(0f, 230f), size, "", 38, ButtonColor, () => ChangeSetting(1), out _soundLabel);
             _ui.MakeButton("Motion", t, GreyboxUi.Middle, new Vector2(0f, 110f), size, "", 38, ButtonColor, () => ChangeSetting(2), out _motionLabel);
             _ui.MakeButton("Language", t, GreyboxUi.Middle, new Vector2(0f, -10f), size, "", 38, ButtonColor, ToggleLanguage, out _settingsLanguageLabel);
-            _themeButton = _ui.MakeButton("Theme", t, GreyboxUi.Middle, new Vector2(0f, -130f), size, "", 38, ButtonColor, () => ApplyTheme(GameSettings.Theme + 1), out _themeLabel);
-            _ui.MakeButton("Close", t, GreyboxUi.Middle, new Vector2(0f, -320f), new Vector2(700f, 140f), "", 56, GoColor, CloseSettings, out _closeLabel);
-            _quitButton = _ui.MakeButton("Quit", t, GreyboxUi.Middle, new Vector2(0f, -500f), size, "", 34, new Color(0.45f, 0.16f, 0.16f), QuitMatch, out _quitLabel);
+            _ui.MakeButton("Vibration", t, GreyboxUi.Middle, new Vector2(0f, -130f), size, "", 38, ButtonColor, () => ChangeSetting(3), out _vibrationLabel);
+            _themeButton = _ui.MakeButton("Theme", t, GreyboxUi.Middle, new Vector2(0f, -250f), size, "", 38, ButtonColor, () => ApplyTheme(GameSettings.Theme + 1), out _themeLabel);
+            _ui.MakeButton("Close", t, GreyboxUi.Middle, new Vector2(0f, -430f), new Vector2(700f, 140f), "", 56, GoColor, CloseSettings, out _closeLabel);
+            _quitButton = _ui.MakeButton("Quit", t, GreyboxUi.Middle, new Vector2(0f, -600f), size, "", 34, new Color(0.45f, 0.16f, 0.16f), QuitMatch, out _quitLabel);
             _settingsPanel.SetActive(false);
         }
 
@@ -828,6 +831,7 @@ namespace Game.Presentation.Greybox
             if (which == 0) GameSettings.MusicOn = !GameSettings.MusicOn;
             if (which == 1) GameSettings.SoundOn = !GameSettings.SoundOn;
             if (which == 2) GameSettings.ReducedMotion = !GameSettings.ReducedMotion;
+            if (which == 3) GameSettings.Vibration = !GameSettings.Vibration;
             GameSettings.Save();
             _director.ReducedMotion = GameSettings.ReducedMotion;
             _audio.ApplySettings();
@@ -1122,6 +1126,7 @@ namespace Game.Presentation.Greybox
                         break;
 
                     case TurnPhase.AwaitingAction:
+                    case TurnPhase.AwaitingSwapChoice:
                         var legal = _match.LegalActions();
                         GameAction chosen;
                         if (!human)
@@ -1131,13 +1136,15 @@ namespace Game.Presentation.Greybox
                         }
                         else if (IsSingleChoice(legal))
                         {
+                            // Never play silently for the player: say that nothing else was possible.
+                            Say(Loc.T(s.Phase == TurnPhase.AwaitingSwapChoice ? "only_swap" : "only_move", name));
                             ShowHighlights(legal);
-                            yield return Wait(0.35f);
+                            yield return Wait(0.9f);
                             chosen = legal[0];
                         }
                         else
                         {
-                            Say(Loc.T("choose", name, s.CurrentRoll));
+                            Say(s.Phase == TurnPhase.AwaitingSwapChoice ? Loc.T("choose_swap", name) : Loc.T("choose", name, s.CurrentRoll));
                             ShowHighlights(legal);
                             yield return WaitForChoice(legal);
                             chosen = _choice;
@@ -1816,8 +1823,12 @@ namespace Game.Presentation.Greybox
             for (int i = 0; i < legal.Count; i++)
             {
                 var a = legal[i];
+                bool swap = a.Type == ActionType.Swap;
                 bool match =
-                    (target.Kind == TapKind.Pawn && target.Player == player && a.Pawn == target.Index) ||
+                    (!swap && target.Kind == TapKind.Pawn && target.Player == player && a.Pawn == target.Index) ||
+                    // A swap is chosen by tapping the opposing pawn itself, or its space.
+                    (swap && target.Kind == TapKind.Pawn && target.Player != player && _match.State.GetPawn(target.Player, target.Index).Status == PawnStatus.OnRoute
+                        && _match.State.GetPawn(target.Player, target.Index).Space == a.To) ||
                     (target.Kind == TapKind.Space && a.To == target.Index) ||
                     (target.Kind == TapKind.Home && target.Player == player && a.From == 0);
                 if (match)
@@ -1827,7 +1838,7 @@ namespace Game.Presentation.Greybox
                 }
             }
 
-            if (target.Kind == TapKind.Pawn && target.Player == player && reason == MoveBlock.None)
+            if (target.Kind == TapKind.Pawn && target.Player == player && reason == MoveBlock.None && _match.State.Phase == TurnPhase.AwaitingAction)
             {
                 reason = _match.WhyBlocked(target.Index);
             }

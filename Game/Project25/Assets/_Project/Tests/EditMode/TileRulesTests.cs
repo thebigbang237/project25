@@ -110,19 +110,147 @@ namespace Game.Core.Tests
         }
 
         [Test]
-        public void Swap_TradesPlacesWithTheNearestLoneOpponentAhead()
+        public void Swap_PlayerMustChoose_AmongLonePawnsAheadOrBehind()
         {
             var s = NewGame(2);
             Place(s, 0, 0, 5);
-            Place(s, 1, 0, 12);
-            Place(s, 1, 1, 12);   // a tower: skipped
-            Place(s, 1, 2, 20);
+            Place(s, 1, 0, 3);    // behind: allowed
+            Place(s, 1, 1, 12);
+            Place(s, 1, 2, 12);   // a tower: not allowed
+            Place(s, 1, 3, 20);   // ahead: allowed
+            s = WithTile(s, 8, TileType.Swap);
+
+            var landed = Move(s, 3, 0).State;
+            Assert.AreEqual(TurnPhase.AwaitingSwapChoice, landed.Phase);
+            Assert.AreEqual(0, landed.ActivePlayer);
+            var options = Legal(landed);
+            Assert.AreEqual(2, options.Count);
+            Assert.IsTrue(options.TrueForAll(o => o.Type == ActionType.Swap && (o.To == 3 || o.To == 20)));
+            Assert.IsFalse(RulesEngine.ApplyRoll(landed, Config, 4).Ok, "No rolling until the swap is chosen.");
+
+            var swapped = RulesEngine.ApplyAction(landed, Config, options.Find(o => o.To == 3));
+            Assert.IsTrue(swapped.Ok);
+            Assert.AreEqual(PawnState.OnRoute(3), swapped.State.GetPawn(0, 0));
+            Assert.AreEqual(PawnState.OnRoute(8), swapped.State.GetPawn(1, 0));
+            Assert.AreEqual(1, swapped.State.ActivePlayer, "The turn then passes as usual.");
+            Assert.IsTrue(Has(swapped, GameEventType.PawnsSwapped));
+        }
+
+        [Test]
+        public void Swap_StaysPut_WhenNoLoneOpponentIsOnTheBoard()
+        {
+            var s = NewGame(2);
+            Place(s, 0, 0, 5);
+            Place(s, 1, 1, 12);
+            Place(s, 1, 2, 12);
             s = WithTile(s, 8, TileType.Swap);
 
             var r = Move(s, 3, 0);
-            Assert.AreEqual(PawnState.OnRoute(20), r.State.GetPawn(0, 0));
-            Assert.AreEqual(PawnState.OnRoute(8), r.State.GetPawn(1, 2));
-            Assert.IsTrue(Has(r, GameEventType.PawnsSwapped));
+            Assert.AreEqual(PawnState.OnRoute(8), r.State.GetPawn(0, 0));
+            Assert.AreEqual(1, r.State.ActivePlayer);
+        }
+
+        [Test]
+        public void Swap_AfterASix_StillGivesTheExtraRoll()
+        {
+            var s = NewGame(2);
+            Place(s, 0, 0, 2);
+            Place(s, 1, 0, 20);
+            s = WithTile(s, 8, TileType.Swap);
+
+            var landed = Move(s, 6, 0).State;
+            var swapped = RulesEngine.ApplyAction(landed, Config, Legal(landed)[0]).State;
+            Assert.AreEqual(0, swapped.ActivePlayer);
+            Assert.AreEqual(TurnPhase.AwaitingRoll, swapped.Phase);
+        }
+
+        [Test]
+        public void ShieldKnockBack_LandsLikeAnyPawn_CapturingAndSettingOffTiles()
+        {
+            // Knocked back onto a lone enemy: that enemy goes home.
+            var s = NewGame(3);
+            s.SetPawn(0, 0, PawnState.OnRoute(8, true));
+            Place(s, 1, 0, 6);
+            Place(s, 2, 0, 7);
+            s.ActivePlayer = 1;
+            var hit = Move(s, 2, 0);
+            Assert.AreEqual(PawnState.OnRoute(7), hit.State.GetPawn(0, 0));
+            Assert.AreEqual(PawnStatus.Home, hit.State.GetPawn(2, 0).Status);
+
+            // Knocked back onto a trap: the trap works on it.
+            var t = NewGame(2);
+            t.SetPawn(0, 0, PawnState.OnRoute(8, true));
+            Place(t, 1, 0, 6);
+            t.ActivePlayer = 1;
+            t = WithTile(t, 7, TileType.Trap);
+            Assert.AreEqual(PawnState.OnRoute(4), Move(t, 2, 0).State.GetPawn(0, 0));
+        }
+
+        [Test]
+        public void ForcedLandingOnShieldTile_GivesTheShield_ButOffTurnPawnsGetNoRollOrSwap()
+        {
+            var s = NewGame(2);
+            s.SetPawn(0, 0, PawnState.OnRoute(8, true));
+            Place(s, 1, 0, 6);
+            s.ActivePlayer = 1;
+            var onShield = WithTile(s, 7, TileType.Shield);
+            Assert.IsTrue(Move(onShield, 2, 0).State.GetPawn(0, 0).Shielded, "Lost one shield, landed on another.");
+
+            var onRollAgain = WithTile(s, 7, TileType.RollAgain);
+            var r = Move(onRollAgain, 2, 0);
+            Assert.AreEqual(0, r.State.ActivePlayer, "Player 1's turn simply ends; player 0 got no free roll out of turn.");
+            Assert.AreEqual(TurnPhase.AwaitingRoll, r.State.Phase);
+            Assert.IsFalse(Has(r, GameEventType.ExtraRollGranted));
+        }
+
+        [Test]
+        public void LostChallenge_KeepsTheShield_AndSetsOffTheTileItLandsOn()
+        {
+            var s = NewGame(2);
+            s.SetPawn(0, 0, PawnState.OnRoute(22, true));
+            s = WithTile(s, 20, TileType.Boost);
+
+            var atCheckpoint = Move(s, 3, 0).State;            // 22 -> 25
+            var cp = Roll(atCheckpoint, 5).State;               // checkpoint rolls 5
+            var lost = Roll(cp, 2);                             // player rolls 2: back 5 to space 20, a Boost
+            var pawn = lost.State.GetPawn(0, 0);
+            Assert.AreEqual(23, pawn.Space);
+            Assert.IsTrue(pawn.Shielded);
+            Assert.IsTrue(Has(lost, GameEventType.PawnShifted));
+        }
+
+        [Test]
+        public void BoostIntoTrap_EndsOnTheBoost_BecauseEachTileWorksOncePerMove()
+        {
+            var s = NewGame(2);
+            Place(s, 0, 0, 5);
+            s = WithTile(s, 8, TileType.Boost);
+            s = WithTile(s, 11, TileType.Trap);
+
+            Assert.AreEqual(PawnState.OnRoute(8), Move(s, 3, 0).State.GetPawn(0, 0));
+        }
+
+        [Test]
+        public void TrapNearTheStart_CanSendAPawnHome()
+        {
+            var s = NewGame(2);
+            Place(s, 0, 0, 1);
+            s = WithTile(s, 3, TileType.Trap);
+
+            Assert.AreEqual(PawnStatus.Home, Move(s, 2, 0).State.GetPawn(0, 0).Status);
+        }
+
+        [Test]
+        public void Layout_NeverPutsATrapOneBoostAfterABoost()
+        {
+            for (ulong seed = 1; seed <= 300; seed++)
+            {
+                var tiles = TileLayout.Generate(Config, new SeededRandom(seed), 7);
+                for (int space = 1; space + 3 < tiles.Length; space++)
+                {
+                    Assert.IsFalse(tiles[space] % 10 == (int)TileType.Boost && tiles[space + 3] % 10 == (int)TileType.Trap, "seed " + seed);
+                }
+            }
         }
 
         [Test]

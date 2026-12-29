@@ -89,6 +89,7 @@ namespace Game.Core
         /// <summary>Applies the action chosen by the active player for the current roll.</summary>
         public static StepResult ApplyAction(GameState state, RulesetConfig config, GameAction action)
         {
+            if (state.Phase == TurnPhase.AwaitingSwapChoice) return ApplySwap(state, config, action);
             if (state.Phase != TurnPhase.AwaitingAction) return StepResult.Rejected(state, "No action is expected in phase " + state.Phase + ".");
             if (action.Pawn < 0 || action.Pawn >= state.PawnsPerPlayer) return StepResult.Rejected(state, "Unknown pawn.");
 
@@ -100,7 +101,7 @@ namespace Game.Core
 
             var s = state.Clone();
             var events = new List<GameEvent>(6);
-            bool rollAgain = false;
+            var ctx = new MoveContext();
 
             switch (action.Type)
             {
@@ -112,22 +113,21 @@ namespace Game.Core
                 case ActionType.Deploy:
                     s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To));
                     events.Add(new GameEvent(GameEventType.PawnDeployed, player, action.Pawn, 0, action.To));
-                    ResolveLanding(s, config, player, action.To, events);
+                    Land(s, config, ctx, player, action.Pawn, action.To, events);
                     break;
 
                 case ActionType.GateJump:
                     s.GatePawn = -1;
                     s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To));
                     events.Add(new GameEvent(GameEventType.PawnJumpedGate, player, action.Pawn, 0, action.To));
-                    ResolveLanding(s, config, player, action.To, events);
-                    rollAgain = ApplyTile(s, config, player, action.Pawn, action.To, events);
+                    Land(s, config, ctx, player, action.Pawn, action.To, events);
                     break;
 
                 case ActionType.Move:
                     int towerBefore = s.CountAt(player, action.From);
                     if (action.To == config.CheckpointSpace)
                     {
-                        s.SetPawn(player, action.Pawn, PawnState.AtCheckpoint(action.To));
+                        s.SetPawn(player, action.Pawn, PawnState.AtCheckpoint(action.To, s.GetPawn(player, action.Pawn).Shielded));
                         events.Add(new GameEvent(GameEventType.PawnMoved, player, action.Pawn, action.From, action.To));
                         NoteTowerBroken(s, config, player, action.From, towerBefore, events);
                         events.Add(new GameEvent(GameEventType.CheckpointReached, player, action.Pawn, action.From, action.To));
@@ -142,22 +142,11 @@ namespace Game.Core
                     s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To, s.GetPawn(player, action.Pawn).Shielded));
                     events.Add(new GameEvent(GameEventType.PawnMoved, player, action.Pawn, action.From, action.To));
                     NoteTowerBroken(s, config, player, action.From, towerBefore, events);
-                    ResolveLanding(s, config, player, action.To, events);
-                    rollAgain = ApplyTile(s, config, player, action.Pawn, action.To, events);
+                    Land(s, config, ctx, player, action.Pawn, action.To, events);
                     break;
             }
 
-            if (rollAgain && s.CurrentRoll != config.ExtraTurnRoll)
-            {
-                // A Roll Again tile: same player, fresh roll. (A six already grants this.)
-                s.CurrentRoll = 0;
-                s.Phase = TurnPhase.AwaitingRoll;
-                events.Add(new GameEvent(GameEventType.ExtraRollGranted, player, value: 0));
-                s.Sequence++;
-                return StepResult.Accepted(s, events);
-            }
-
-            EndRoll(s, config, events);
+            Settle(s, config, ctx, events);
             s.Sequence++;
             return StepResult.Accepted(s, events);
         }
@@ -167,6 +156,7 @@ namespace Game.Core
             int player = s.ActivePlayer;
             int pawn = s.DuelPawn;
             int checkpoint = s.CheckpointRoll;
+            var ctx = new MoveContext();
             events.Add(new GameEvent(GameEventType.DuelRolled, player, pawn, value: die));
 
             if (die == checkpoint)
@@ -217,7 +207,7 @@ namespace Game.Core
             else
             {
                 events.Add(new GameEvent(GameEventType.DuelLost, player, pawn, value: die));
-                ApplyPenalty(s, config, player, pawn, checkpoint, events);
+                ApplyPenalty(s, config, ctx, player, pawn, checkpoint, events);
             }
 
             s.DuelPawn = -1;
@@ -228,14 +218,14 @@ namespace Game.Core
                 // Mode option: treat the duel roll as the roll that decides the extra turn.
                 s.CurrentRoll = die;
             }
-            EndRoll(s, config, events);
+            Settle(s, config, ctx, events);
         }
 
         /// <summary>
         /// Losing the duel moves the pawn back by the checkpoint's number. If that space is an opposing tower,
         /// the pawn is placed one space further back, repeated until it is clear of towers (owner ruling 2026-12-25).
         /// </summary>
-        private static void ApplyPenalty(GameState s, RulesetConfig config, int player, int pawn, int checkpointRoll, List<GameEvent> events)
+        private static void ApplyPenalty(GameState s, RulesetConfig config, MoveContext ctx, int player, int pawn, int checkpointRoll, List<GameEvent> events)
         {
             int from = config.CheckpointSpace;
             int target = from - checkpointRoll;
@@ -252,13 +242,14 @@ namespace Game.Core
                 return;
             }
 
-            s.SetPawn(player, pawn, PawnState.OnRoute(target));
+            // A shield is only ever lost by absorbing a capture, so it comes back from the challenge.
+            s.SetPawn(player, pawn, PawnState.OnRoute(target, s.GetPawn(player, pawn).Shielded));
             events.Add(new GameEvent(GameEventType.PawnPenalised, player, pawn, from, target, checkpointRoll));
-            ResolveLanding(s, config, player, target, events);
+            Land(s, config, ctx, player, pawn, target, events);
         }
 
         /// <summary>Captures a single opposing pawn on the space and reports tower formation.</summary>
-        private static void ResolveLanding(GameState s, RulesetConfig config, int player, int space, List<GameEvent> events)
+        private static void ResolveLanding(GameState s, RulesetConfig config, MoveContext ctx, int player, int space, List<GameEvent> events)
         {
             int count;
             int opponent = s.OpponentAt(player, space, out count);
@@ -270,12 +261,15 @@ namespace Game.Core
                     var p = s.GetPawn(opponent, i);
                     if (p.Status == PawnStatus.OnRoute && p.Space == space && p.Shielded)
                     {
-                        // The shield takes the hit: the pawn drops back to the nearest space behind that is
-                        // empty or its owner's, and the shield is gone.
+                        // The shield takes the hit: the pawn drops back one space (further only past a tower
+                        // or a pawn on safe ground it may not land on), loses the shield, and lands there like
+                        // any other pawn: it can capture, form a tower and set off a tile.
                         int back = space - 1;
-                        while (back >= config.EntrySpace && OccupiedByOthers(s, opponent, back)) back--;
-                        s.SetPawn(opponent, i, back >= config.EntrySpace ? PawnState.OnRoute(back) : PawnState.AtHome);
-                        events.Add(new GameEvent(GameEventType.ShieldBroken, opponent, i, space, back >= config.EntrySpace ? back : 0, player));
+                        while (back >= config.EntrySpace && LegalActionGenerator.CannotLandOn(s, config, opponent, back)) back--;
+                        bool onBoard = back >= config.EntrySpace;
+                        s.SetPawn(opponent, i, onBoard ? PawnState.OnRoute(back) : PawnState.AtHome);
+                        events.Add(new GameEvent(GameEventType.ShieldBroken, opponent, i, space, onBoard ? back : 0, player));
+                        if (onBoard) Land(s, config, ctx, opponent, i, back, events);
                     }
                     else if (p.Status == PawnStatus.OnRoute && p.Space == space)
                     {
@@ -292,23 +286,39 @@ namespace Game.Core
             }
         }
 
-        private static bool OccupiedByOthers(GameState s, int owner, int space)
+        /// <summary>What one move has set off so far. A tile works once per move, which is what ends every chain.</summary>
+        private sealed class MoveContext
         {
-            int count;
-            return s.OpponentAt(owner, space, out count) >= 0;
+            public long UsedTiles;
+            public bool RollAgain;
+            public int SwapPawn = -1;
+            public bool NoSwap;
+            public int Depth;
         }
 
         /// <summary>
-        /// Applies the special tile a pawn has just landed on by a dice move. Returns true when the tile
-        /// grants another roll. Tile effects never trigger further tiles.
+        /// A pawn has just been put on a space, by whatever means: dice, boost, trap, shield knock-back or a
+        /// lost challenge. It lands by the normal rules (captures a lone opponent, joins its own pawns) and then
+        /// sets off the tile there, unless that tile has already worked during this move.
         /// </summary>
-        private static bool ApplyTile(GameState s, RulesetConfig config, int player, int pawn, int space, List<GameEvent> events)
+        private static void Land(GameState s, RulesetConfig config, MoveContext ctx, int player, int pawn, int space, List<GameEvent> events)
         {
-            var tile = s.TileAt(space);
-            if (tile == TileType.None) return false;
-            var me = s.GetPawn(player, pawn);
-            if (me.Status != PawnStatus.OnRoute || me.Space != space) return false;
+            ResolveLanding(s, config, ctx, player, space, events);
 
+            var me = s.GetPawn(player, pawn);
+            if (me.Status != PawnStatus.OnRoute || me.Space != space) return;
+            var tile = s.TileAt(space);
+            if (tile == TileType.None || tile == TileType.Safe) return;
+
+            long bit = 1L << space;
+            if ((ctx.UsedTiles & bit) != 0 || ctx.Depth >= 32) return;
+
+            // A pawn pushed onto a tile during someone else's turn cannot roll or choose a swap.
+            bool ownTurn = player == s.ActivePlayer;
+            if (!ownTurn && (tile == TileType.RollAgain || tile == TileType.Swap)) return;
+
+            ctx.UsedTiles |= bit;
+            ctx.Depth++;
             if (s.Tiles[space] >= TileLayout.HiddenFlag)
             {
                 s.Tiles[space] = (int)tile;
@@ -319,7 +329,8 @@ namespace Game.Core
             switch (tile)
             {
                 case TileType.RollAgain:
-                    return true;
+                    ctx.RollAgain = true;
+                    break;
 
                 case TileType.Shield:
                     if (!me.Shielded)
@@ -327,63 +338,106 @@ namespace Game.Core
                         s.SetPawn(player, pawn, PawnState.OnRoute(space, true));
                         events.Add(new GameEvent(GameEventType.ShieldGained, player, pawn, space, space));
                     }
-                    return false;
+                    break;
 
                 case TileType.Boost:
                 {
                     int target = space + config.TileBoostSpaces;
-                    if (target >= config.CheckpointSpace) return false;
-                    for (int between = space + 1; between < target; between++)
+                    if (target >= config.CheckpointSpace) break;
+                    bool blocked = LegalActionGenerator.CannotLandOn(s, config, player, target);
+                    for (int between = space + 1; between < target && !blocked; between++)
                     {
-                        if (LegalActionGenerator.IsOpposingTower(s, config, player, between)) return false;
+                        blocked = LegalActionGenerator.IsOpposingTower(s, config, player, between);
                     }
-                    if (LegalActionGenerator.CannotLandOn(s, config, player, target)) return false;
-                    ShiftPawn(s, config, player, pawn, space, target, events);
-                    return false;
+                    if (!blocked) ShiftPawn(s, config, ctx, player, pawn, space, target, events);
+                    break;
                 }
 
                 case TileType.Trap:
                 {
                     int target = space - config.TileTrapSpaces;
                     while (target >= config.EntrySpace && LegalActionGenerator.CannotLandOn(s, config, player, target)) target--;
-                    ShiftPawn(s, config, player, pawn, space, target < config.EntrySpace ? 0 : target, events);
-                    return false;
+                    ShiftPawn(s, config, ctx, player, pawn, space, target < config.EntrySpace ? 0 : target, events);
+                    break;
                 }
 
                 case TileType.Swap:
-                {
                     // A pawn that has just joined its own pawns here stays with them.
-                    if (s.CountAt(player, space) > 1) return false;
-                    for (int ahead = space + 1; ahead < config.CheckpointSpace; ahead++)
-                    {
-                        int count;
-                        int other = s.OpponentAt(player, ahead, out count);
-                        if (other < 0) continue;
-                        if (count >= config.MinTowerSize || s.TileAt(ahead) == TileType.Safe) continue;
-                        for (int i = 0; i < s.PawnsPerPlayer; i++)
-                        {
-                            var theirs = s.GetPawn(other, i);
-                            if (theirs.Status != PawnStatus.OnRoute || theirs.Space != ahead) continue;
-                            s.SetPawn(player, pawn, PawnState.OnRoute(ahead, me.Shielded));
-                            s.SetPawn(other, i, PawnState.OnRoute(space, theirs.Shielded));
-                            events.Add(new GameEvent(GameEventType.PawnsSwapped, player, pawn, space, ahead, other * 10 + i));
-                            return false;
-                        }
-                    }
-                    return false;
-                }
+                    if (!ctx.NoSwap && s.CountAt(player, space) == 1) ctx.SwapPawn = pawn;
+                    break;
             }
-            return false;
         }
 
-        private static void ShiftPawn(GameState s, RulesetConfig config, int player, int pawn, int from, int to, List<GameEvent> events)
+        private static void ShiftPawn(GameState s, RulesetConfig config, MoveContext ctx, int player, int pawn, int from, int to, List<GameEvent> events)
         {
             int ownBefore = s.CountAt(player, from);
             bool shield = s.GetPawn(player, pawn).Shielded;
             s.SetPawn(player, pawn, to > 0 ? PawnState.OnRoute(to, shield) : PawnState.AtHome);
             events.Add(new GameEvent(GameEventType.PawnShifted, player, pawn, from, to));
             NoteTowerBroken(s, config, player, from, ownBefore, events);
-            if (to > 0) ResolveLanding(s, config, player, to, events);
+            if (to > 0) Land(s, config, ctx, player, pawn, to, events);
+        }
+
+        /// <summary>Closes a move: a pending swap choice first, then a Roll Again tile, otherwise the usual end of roll.</summary>
+        private static void Settle(GameState s, RulesetConfig config, MoveContext ctx, List<GameEvent> events)
+        {
+            int player = s.ActivePlayer;
+            if (ctx.SwapPawn >= 0)
+            {
+                var pawn = s.GetPawn(player, ctx.SwapPawn);
+                if (pawn.Status == PawnStatus.OnRoute && LegalActionGenerator.SwapTargets(s, config, player, pawn.Space).Count > 0)
+                {
+                    // The movement roll stays stored: a six still gives its extra roll after the swap.
+                    s.SwapPawn = ctx.SwapPawn;
+                    s.Phase = TurnPhase.AwaitingSwapChoice;
+                    return;
+                }
+            }
+
+            if (ctx.RollAgain && s.CurrentRoll != config.ExtraTurnRoll)
+            {
+                // A Roll Again tile: same player, fresh roll. (A six already grants this.)
+                s.CurrentRoll = 0;
+                s.Phase = TurnPhase.AwaitingRoll;
+                events.Add(new GameEvent(GameEventType.ExtraRollGranted, player, value: 0));
+                return;
+            }
+
+            EndRoll(s, config, events);
+        }
+
+        /// <summary>The player on a Swap tile has chosen. Swapping is compulsory whenever a target exists.</summary>
+        private static StepResult ApplySwap(GameState state, RulesetConfig config, GameAction action)
+        {
+            bool legal = false;
+            foreach (var option in LegalActionGenerator.Generate(state, config)) legal |= option.Equals(action);
+            if (!legal) return StepResult.Rejected(state, "That pawn cannot be swapped with.");
+
+            var s = state.Clone();
+            var events = new List<GameEvent>(4);
+            int player = s.ActivePlayer;
+            int count;
+            int other = s.OpponentAt(player, action.To, out count);
+            for (int i = 0; i < s.PawnsPerPlayer; i++)
+            {
+                var theirs = s.GetPawn(other, i);
+                if (theirs.Status != PawnStatus.OnRoute || theirs.Space != action.To) continue;
+                var mine = s.GetPawn(player, action.Pawn);
+                s.SetPawn(player, action.Pawn, PawnState.OnRoute(action.To, mine.Shielded));
+                s.SetPawn(other, i, PawnState.OnRoute(action.From, theirs.Shielded));
+                events.Add(new GameEvent(GameEventType.PawnsSwapped, player, action.Pawn, action.From, action.To, other * 10 + i));
+                break;
+            }
+            s.SwapPawn = -1;
+
+            // The arriving pawn sets off whatever tile it now stands on, except another swap. The pawn sent
+            // to the Swap tile triggers nothing: that tile has already worked this move.
+            var ctx = new MoveContext { NoSwap = true };
+            ctx.UsedTiles |= 1L << action.From;
+            Land(s, config, ctx, player, action.Pawn, action.To, events);
+            Settle(s, config, ctx, events);
+            s.Sequence++;
+            return StepResult.Accepted(s, events);
         }
 
         private static void NoteTowerBroken(GameState s, RulesetConfig config, int player, int space, int countBefore, List<GameEvent> events)

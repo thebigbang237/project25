@@ -31,7 +31,7 @@ namespace Game.Core
         public static PawnState AtHome { get { return new PawnState(PawnStatus.Home, 0); } }
         public static PawnState Done { get { return new PawnState(PawnStatus.Completed, 0); } }
         public static PawnState OnRoute(int space, bool shielded = false) { return new PawnState(PawnStatus.OnRoute, space, shielded); }
-        public static PawnState AtCheckpoint(int space) { return new PawnState(PawnStatus.AtCheckpoint, space); }
+        public static PawnState AtCheckpoint(int space, bool shielded = false) { return new PawnState(PawnStatus.AtCheckpoint, space, shielded); }
 
         public bool Equals(PawnState other) { return Status == other.Status && Space == other.Space && Shielded == other.Shielded; }
         public override bool Equals(object obj) { return obj is PawnState && Equals((PawnState)obj); }
@@ -50,6 +50,8 @@ namespace Game.Core
         /// <summary>The active player rolls against the checkpoint's number.</summary>
         AwaitingDuelRoll = 3,
         Finished = 4,
+        /// <summary>The active player's pawn stands on a Swap tile and must pick which lone opposing pawn to trade places with.</summary>
+        AwaitingSwapChoice = 5,
     }
 
     /// <summary>
@@ -85,6 +87,8 @@ namespace Game.Core
 
         /// <summary>Incremented on every accepted step. Used for ordering, reconnect and replay.</summary>
         public int Sequence { get; internal set; }
+        /// <summary>The pawn waiting to swap while the phase is AwaitingSwapChoice, otherwise -1.</summary>
+        public int SwapPawn { get; internal set; }
 
         /// <summary>Special tile per space (index = space number), or null when the match has none. See <see cref="TileLayout"/>.</summary>
         internal int[] Tiles;
@@ -181,6 +185,7 @@ namespace Game.Core
                 Phase = TurnPhase.AwaitingRoll,
                 GatePawn = -1,
                 DuelPawn = -1,
+                SwapPawn = -1,
                 Winner = -1,
             };
             for (int i = 0; i < state.Pawns.Length; i++) state.Pawns[i] = PawnState.AtHome;

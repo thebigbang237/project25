@@ -65,7 +65,7 @@ namespace Game.Core.Simulation
             var next = step.State;
 
             double score = MatchSimulator.Progress(next, config, me) - MatchSimulator.Progress(state, config, me);
-            if (action.Type != ActionType.Move) score += DeployBonus;
+            if (action.Type == ActionType.Deploy || action.Type == ActionType.GateJump) score += DeployBonus;
             if (action.To == config.CheckpointSpace)
             {
                 // The duel is a coin flip between finishing the pawn and a short step back. Always worth having.

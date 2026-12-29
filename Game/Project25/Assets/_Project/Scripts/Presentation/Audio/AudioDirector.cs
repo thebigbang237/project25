@@ -87,6 +87,8 @@ namespace Game.Presentation.Audio
 
         public void Play(Sfx sound, float pitch = 1f, float volume = 1f)
         {
+            // Vibration has its own switch, so it still works with the sound turned off.
+            if (!Muted) Haptics.For(sound);
             if (Muted || !GameSettings.SoundOn || _clips == null) return;
             AudioClip clip;
             if (!_clips.TryGetValue(sound, out clip)) return;
