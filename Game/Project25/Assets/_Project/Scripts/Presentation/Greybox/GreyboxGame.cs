@@ -32,7 +32,22 @@ namespace Game.Presentation.Greybox
         private const float PadTop = ClassicKit.PadHeight;
 
         private static BoardTheme Theme = BoardTheme.Classic();
-        private static Color[] PlayerColors { get { return Theme.Players; } }
+        // Which of the theme's four colours each seat plays with. Players pick theirs on the set-up screen;
+        // two seats can never hold the same one because choosing a colour swaps it with whoever had it.
+        private static readonly int[] SeatColor = { 0, 1, 2, 3 };
+        private static Color[] _palette;
+        private static Color[] PlayerColors
+        {
+            get
+            {
+                if (_palette == null)
+                {
+                    _palette = new Color[4];
+                    for (int i = 0; i < 4; i++) _palette[i] = Theme.Players[SeatColor[i]];
+                }
+                return _palette;
+            }
+        }
         private static readonly Color ButtonColor = new Color(0.16f, 0.20f, 0.36f);
         private static readonly Color GoColor = new Color(0.13f, 0.62f, 0.32f);
         private static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.14f, 0.92f);
@@ -72,6 +87,8 @@ namespace Game.Presentation.Greybox
         private readonly Image[] _chipBack = new Image[4];
         private readonly Text[] _chipName = new Text[4];
         private readonly Text[] _chipInfo = new Text[4];
+        private readonly Image[,] _chipPips = new Image[4, 4];
+        private Image _rollRing;
         private Image _toastBack;
         private Text _toast;
         private Text _previous;
@@ -117,7 +134,7 @@ namespace Game.Presentation.Greybox
         private Button _themeButton;
         private Transform[] _tileTops;
         private readonly List<GameObject> _tileIcons = new List<GameObject>();
-        private bool _menuTiles;
+        private bool _menuTiles = true; // special tiles are part of the standard game; players can switch them off
         private const int TilesPerBoard = 5;
         private Renderer[] _ringRenderers;
         private TextMesh[] _tileLabels;
@@ -205,6 +222,7 @@ namespace Game.Presentation.Greybox
             if (SceneManager.GetActiveScene().name != SceneName) return;
             GameSettings.Load();
             Theme = BoardTheme.ByIndex(GameSettings.Theme);
+            LoadSeatColors();
             new GameObject("GreyboxGame").AddComponent<GreyboxGame>();
         }
 
@@ -225,7 +243,7 @@ namespace Game.Presentation.Greybox
 
         private static string PlayerName(int player)
         {
-            return Loc.T("player" + player);
+            return Loc.T("player" + SeatColor[player]);
         }
 
         private void Start()
@@ -379,6 +397,9 @@ namespace Game.Presentation.Greybox
         private IEnumerator SettingsThenTutorial()
         {
             yield return Shot("m1-menu");
+            OpenSetup();
+            yield return Shot("m2-setup");
+            CloseSetup();
             _menuPanel.SetActive(false);
             OpenSettings(true);
             yield return Shot("s1-pause");
@@ -590,11 +611,13 @@ namespace Game.Presentation.Greybox
             for (int player = 0; player < 4; player++)
             {
                 var home = _kit.Spawn(ClassicKit.HomePad, root, PlayerColors[player] * 0.6f, 0.3f);
+                _homePads[player] = home.GetComponentInChildren<Renderer>();
                 home.name = "Home " + (player + 1);
                 home.transform.position = ClassicBoardLayout.HomeCenter(player);
                 _tapTargets[ClassicKit.AddCollider(home)] = new TapTarget { Kind = TapKind.Home, Player = player };
 
                 var finished = _kit.Spawn(ClassicKit.HomePad, root, PlayerColors[player] * 0.4f, 0.3f);
+                _finishPads[player] = finished.GetComponentInChildren<Renderer>();
                 finished.name = "Finished " + (player + 1);
                 finished.transform.position = ClassicBoardLayout.FinishedSlot(player, 0) + new Vector3(0.22f * u, 0f, -0.22f * u);
             }
@@ -635,7 +658,7 @@ namespace Game.Presentation.Greybox
             go.transform.position = position;
             go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             var mesh = go.AddComponent<TextMesh>();
-            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var font = Resources.Load<Font>("Fonts/Baloo2-Bold") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             mesh.font = font;
             mesh.text = text;
             mesh.fontSize = 64;
@@ -663,12 +686,23 @@ namespace Game.Presentation.Greybox
                 _chipName[i] = _ui.Label("Name", _chipBack[i].transform, GreyboxUi.Top, new Vector2(0f, -8f), new Vector2(236f, 44f), 32, TextAnchor.MiddleCenter, Color.white, true);
                 _chipInfo[i] = _ui.Label("Info", _chipBack[i].transform, GreyboxUi.Bottom, new Vector2(0f, 10f), new Vector2(240f, 34f), 20, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.9f));
                 _chipInfo[i].horizontalOverflow = HorizontalWrapMode.Overflow;
+                // One dot per pawn: gold when home, white while on the board, dark while still waiting at base.
+                for (int k = 0; k < 4; k++)
+                {
+                    _chipPips[i, k] = _ui.Box("Pip " + k, _chipBack[i].transform, GreyboxUi.Bottom, new Vector2(0f, 16f), new Vector2(24f, 24f), Color.white);
+                    _chipPips[i, k].sprite = _ui.Circle;
+                    _chipPips[i, k].raycastTarget = false;
+                }
             }
 
             _toastBack = _ui.Panel("Toast", root, GreyboxUi.Top, new Vector2(0f, -128f), new Vector2(1020f, 96f), PanelColor);
             _toast = _ui.Label("Toast Text", _toastBack.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(980f, 90f), 34, TextAnchor.MiddleCenter, Color.white, true);
             _previous = _ui.Label("Previous", root, GreyboxUi.Top, new Vector2(0f, -230f), new Vector2(1000f, 36f), 24, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.55f));
 
+            // A white ring lights up around the roll button when it is this player's turn to press it.
+            _rollRing = _ui.Box("Roll Ring", root, GreyboxUi.Bottom, new Vector2(0f, 12f), new Vector2(254f, 254f), Color.white);
+            _rollRing.sprite = _ui.Circle;
+            _rollRing.raycastTarget = false;
             _rollButton = _ui.CircleButton("Roll", root, GreyboxUi.Bottom, new Vector2(0f, 24f), 230f, "", 44, GoColor, () => _rollTapped = true, out _rollLabel);
             _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 262f), new Vector2(700f, 40f), 28, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f));
 
@@ -707,33 +741,108 @@ namespace Game.Presentation.Greybox
             _duelPanel.SetActive(false);
         }
 
+        private readonly Renderer[] _homePads = new Renderer[4];
+        private readonly Renderer[] _finishPads = new Renderer[4];
+        private readonly Image[] _seatSwatches = new Image[4];
+        private GameObject _setupPanel;
+        private Text _playLabel, _setupTitle, _setupBackLabel;
+
+        private static void LoadSeatColors()
+        {
+            string saved = PlayerPrefs.GetString("seat.colors", "0123");
+            bool valid = saved.Length == 4 && saved.Contains("0") && saved.Contains("1") && saved.Contains("2") && saved.Contains("3");
+            for (int i = 0; i < 4; i++) SeatColor[i] = valid ? saved[i] - '0' : i;
+            _palette = null;
+        }
+
+        private void SetSeatColors(int[] colors, bool save)
+        {
+            for (int i = 0; i < 4; i++) SeatColor[i] = colors[i];
+            _palette = null;
+            if (save)
+            {
+                PlayerPrefs.SetString("seat.colors", "" + SeatColor[0] + SeatColor[1] + SeatColor[2] + SeatColor[3]);
+                PlayerPrefs.Save();
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                if (_homePads[i] != null) _homePads[i].material.color = PlayerColors[i] * 0.6f;
+                if (_finishPads[i] != null) _finishPads[i].material.color = PlayerColors[i] * 0.4f;
+            }
+            RefreshTexts();
+        }
+
+        // Next colour for this seat. Whoever had it takes this seat's old colour.
+        private void CycleSeatColor(int seat)
+        {
+            var colors = (int[])SeatColor.Clone();
+            int wanted = (colors[seat] + 1) % 4;
+            for (int other = 0; other < 4; other++)
+            {
+                if (colors[other] == wanted) colors[other] = colors[seat];
+            }
+            colors[seat] = wanted;
+            SetSeatColors(colors, true);
+        }
+
+        // The start screen is two steps: a short home screen, then one card that sets up a local game.
         private void BuildMenu()
         {
-            var panel = _ui.FullScreenPanel("Menu Panel", new Color(0.03f, 0.04f, 0.08f, 0.96f));
+            var panel = _ui.FullScreenPanel("Menu Panel", new Color(0.02f, 0.03f, 0.07f, 0.9f));
             _menuPanel = panel.gameObject;
             var t = panel.transform;
-            var size = new Vector2(640f, 96f);
+            var wide = new Vector2(720f, 150f);
+            var half = new Vector2(352f, 112f);
 
-            var title = _ui.Label("Title", t, GreyboxUi.Middle, new Vector2(0f, 700f), new Vector2(1000f, 100f), 76, TextAnchor.MiddleCenter, Theme.Rim, true);
+            var title = _ui.Label("Title", t, GreyboxUi.Middle, new Vector2(0f, 560f), new Vector2(1000f, 140f), 112, TextAnchor.MiddleCenter, Theme.Rim, true);
             title.text = "PROJECT 25";
-            _subtitle = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 620f), new Vector2(1000f, 50f), 30, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
+            _subtitle = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 460f), new Vector2(1000f, 50f), 34, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.75f));
 
-            _ui.MakeButton("Settings", t, GreyboxUi.Middle, new Vector2(0f, 520f), size, "", 36, ButtonColor, () => OpenSettings(false), out _languageLabel);
-            _ui.MakeButton("Players", t, GreyboxUi.Middle, new Vector2(0f, 412f), size, "", 38, ButtonColor, CyclePlayers, out _playersLabel);
+            _ui.MakeButton("Play", t, GreyboxUi.Middle, new Vector2(0f, 40f), new Vector2(720f, 190f), "", 76, GoColor, OpenSetup, out _playLabel);
+            _ui.MakeButton("Online", t, GreyboxUi.Middle, new Vector2(0f, -160f), wide, "", 50, new Color(0.12f, 0.42f, 0.62f), OpenOnline, out _onlineMenuLabel);
+            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(-184f, -330f), half, "", 30, ButtonColor, StartTutorial, out _howToLabel);
+            _ui.MakeButton("Settings", t, GreyboxUi.Middle, new Vector2(184f, -330f), half, "", 30, ButtonColor, () => OpenSettings(false), out _languageLabel);
+
+            // ---- game set-up
+            var setup = _ui.FullScreenPanel("Setup Panel", new Color(0.02f, 0.03f, 0.07f, 0.94f));
+            _setupPanel = setup.gameObject;
+            var g = setup.transform;
+            var row = new Vector2(720f, 100f);
+            var halfRow = new Vector2(352f, 100f);
+
+            _setupTitle = _ui.Label("Title", g, GreyboxUi.Middle, new Vector2(0f, 760f), new Vector2(1000f, 90f), 64, TextAnchor.MiddleCenter, Theme.Rim, true);
+            _ui.MakeButton("Players", g, GreyboxUi.Middle, new Vector2(0f, 620f), row, "", 38, ButtonColor, CyclePlayers, out _playersLabel);
             for (int i = 0; i < 4; i++)
             {
                 int seat = i;
-                _seatButtons[i] = _ui.MakeButton("Seat " + i, t, GreyboxUi.Middle, new Vector2(0f, 304f - i * 108f), size, "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
+                float y = 500f - i * 112f;
+                Text unused;
+                var swatch = _ui.CircleButton("Colour " + i, g, GreyboxUi.Middle, new Vector2(-306f, y), 100f, "", 20, PlayerColors[i], () => CycleSeatColor(seat), out unused);
+                _seatSwatches[i] = swatch.GetComponent<Image>();
+                _seatButtons[i] = _ui.MakeButton("Seat " + i, g, GreyboxUi.Middle, new Vector2(60f, y), new Vector2(600f, 100f), "", 36, PlayerColors[i] * 0.8f, () => ToggleSeat(seat), out _seatLabels[i]);
             }
-            var half = new Vector2(312f, 96f);
-            _ui.MakeButton("Bots", t, GreyboxUi.Middle, new Vector2(-164f, -128f), half, "", 28, ButtonColor, CycleBots, out _botsLabel);
-            _ui.MakeButton("Tiles", t, GreyboxUi.Middle, new Vector2(164f, -128f), half, "", 28, ButtonColor, ToggleTiles, out _tilesLabel);
-            _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -236f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
-            _ui.MakeButton("Mode", t, GreyboxUi.Middle, new Vector2(0f, -344f), size, "", 34, ButtonColor, CycleMode, out _modeLabel);
-            _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -480f), new Vector2(640f, 130f), "", 60, GoColor, StartFromMenu, out _startLabel);
-            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(-164f, -612f), half, "", 28, ButtonColor, StartTutorial, out _howToLabel);
-            _ui.MakeButton("Online", t, GreyboxUi.Middle, new Vector2(164f, -612f), half, "", 28, new Color(0.12f, 0.42f, 0.62f), OpenOnline, out _onlineMenuLabel);
-            _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -860f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
+            _ui.MakeButton("Bots", g, GreyboxUi.Middle, new Vector2(-184f, 40f), halfRow, "", 30, ButtonColor, CycleBots, out _botsLabel);
+            _ui.MakeButton("Tiles", g, GreyboxUi.Middle, new Vector2(184f, 40f), halfRow, "", 30, ButtonColor, ToggleTiles, out _tilesLabel);
+            _ui.MakeButton("Pawns", g, GreyboxUi.Middle, new Vector2(0f, -72f), row, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
+            _ui.MakeButton("Mode", g, GreyboxUi.Middle, new Vector2(0f, -184f), row, "", 34, ButtonColor, CycleMode, out _modeLabel);
+            _ui.MakeButton("Start", g, GreyboxUi.Middle, new Vector2(0f, -350f), new Vector2(720f, 160f), "", 66, GoColor, StartFromMenu, out _startLabel);
+            _ui.MakeButton("Back", g, GreyboxUi.Middle, new Vector2(0f, -510f), new Vector2(720f, 96f), "", 34, ButtonColor, CloseSetup, out _setupBackLabel);
+            _help = _ui.Label("Help", g, GreyboxUi.Middle, new Vector2(0f, -770f), new Vector2(980f, 330f), 24, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.6f));
+            _setupPanel.SetActive(false);
+        }
+
+        private void OpenSetup()
+        {
+            _menuPanel.SetActive(false);
+            _setupPanel.transform.SetAsLastSibling();
+            _setupPanel.SetActive(true);
+            RefreshTexts();
+        }
+
+        private void CloseSetup()
+        {
+            _setupPanel.SetActive(false);
+            _menuPanel.SetActive(true);
         }
 
         private void BuildGameOver()
@@ -765,6 +874,9 @@ namespace Game.Presentation.Greybox
             _tilesLabel.text = Loc.T(_menuTiles ? "tiles_on" : "tiles_off");
             _botsLabel.text = Loc.T("bots_short", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
             _startLabel.text = Loc.T("start");
+            _playLabel.text = Loc.T("play");
+            _setupTitle.text = Loc.T("setup_title");
+            _setupBackLabel.text = Loc.T("online_back");
             RefreshOnlineTexts();
             _howToLabel.text = Loc.T("how_to_play");
             _lessonSkipLabel.text = Loc.T("skip");
@@ -776,6 +888,9 @@ namespace Game.Presentation.Greybox
             {
                 bool inPlay = i < _menuPlayers;
                 _seatButtons[i].interactable = inPlay;
+                _seatButtons[i].GetComponent<Image>().color = PlayerColors[i] * 0.8f;
+                _seatSwatches[i].color = PlayerColors[i];
+                _seatSwatches[i].GetComponent<Button>().interactable = inPlay;
                 string key = !inPlay ? "seat_out" : (_menuSeats[i] == SeatKind.Human ? "seat_human" : "seat_bot");
                 _seatLabels[i].text = Loc.T(key, PlayerName(i));
             }
@@ -944,6 +1059,7 @@ namespace Game.Presentation.Greybox
             _previous.gameObject.SetActive(true);
             Time.timeScale = _fast ? 4f : 1f;
             _gameOverPanel.SetActive(false);
+            _setupPanel.SetActive(false);
             _menuPanel.SetActive(true);
         }
 
@@ -953,7 +1069,9 @@ namespace Game.Presentation.Greybox
             _rollLabel.text = Loc.T(labelKey);
             Color color = GoColor;
             if (enabled && _match != null) color = PlayerColors[_match.State.ActivePlayer];
-            _rollButton.targetGraphic.color = enabled ? color : new Color(0.22f, 0.23f, 0.28f);
+            _rollButton.targetGraphic.color = enabled ? color : new Color(0.16f, 0.17f, 0.24f, 0.8f);
+            _rollLabel.color = enabled ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+            if (_rollRing != null) _rollRing.gameObject.SetActive(enabled);
         }
 
         private void Say(string message)
@@ -979,8 +1097,27 @@ namespace Game.Presentation.Greybox
                 _chipOutline[p].color = active ? Color.white : new Color(1f, 1f, 1f, 0f);
                 _chipBack[p].color = active ? PlayerColors[p] : PlayerColors[p] * 0.55f;
                 bool bot = _match != null ? !_match.IsHuman(p) : _menuSeats[p] == SeatKind.Bot;
-                string tag = _onlineMode && _onlineSeatNames[p] != null ? _onlineSeatNames[p] : bot ? Loc.T("bot") : "";
+                // Computer-played seats carry no label (owner decision): only real players show a name.
+                string tag = _onlineMode && _onlineSeatNames[p] != null ? _onlineSeatNames[p] : "";
                 _chipName[p].text = PlayerName(p) + (tag.Length > 0 ? "  <size=18>" + tag + "</size>" : "");
+
+                int pawns = 0, done = 0, out_ = 0;
+                bool racing = _match != null && _match.State.IsPlaying(p);
+                if (racing)
+                {
+                    var st = _match.State;
+                    done = st.CountWithStatus(p, PawnStatus.Completed);
+                    out_ = st.CountWithStatus(p, PawnStatus.OnRoute) + st.CountWithStatus(p, PawnStatus.AtCheckpoint);
+                    pawns = done + out_ + st.CountWithStatus(p, PawnStatus.Home);
+                }
+                for (int k = 0; k < 4; k++)
+                {
+                    var pip = _chipPips[p, k];
+                    pip.gameObject.SetActive(k < pawns);
+                    if (k >= pawns) continue;
+                    ((RectTransform)pip.transform).anchoredPosition = new Vector2((k - (pawns - 1) * 0.5f) * 34f, 16f);
+                    pip.color = k < done ? new Color(1f, 0.80f, 0.25f) : k < done + out_ ? Color.white : new Color(0f, 0f, 0f, 0.38f);
+                }
 
                 if (_match != null && !_match.State.IsPlaying(p))
                 {
@@ -990,11 +1127,7 @@ namespace Game.Presentation.Greybox
                 }
                 else if (_match != null)
                 {
-                    var s = _match.State;
-                    _chipInfo[p].text = Loc.T("status",
-                        s.CountWithStatus(p, PawnStatus.Home),
-                        s.CountWithStatus(p, PawnStatus.OnRoute) + s.CountWithStatus(p, PawnStatus.AtCheckpoint),
-                        s.CountWithStatus(p, PawnStatus.Completed));
+                    _chipInfo[p].text = "";
                 }
                 else
                 {
@@ -1027,6 +1160,7 @@ namespace Game.Presentation.Greybox
             ClearHighlights();
             LeaveDuelInstantly();
             _menuPanel.SetActive(false);
+            _setupPanel.SetActive(false);
             _gameOverPanel.SetActive(false);
             _toast.text = "";
             _previous.text = "";
@@ -1204,8 +1338,14 @@ namespace Game.Presentation.Greybox
             }
 
             _rollTapped = false;
+            _waitInterrupted = false;
             SetRollButton(true, labelKey);
-            while (!_rollTapped) yield return null;
+            while (!_rollTapped)
+            {
+                // Online: the server has moved on (for example it played for us when the time ran out).
+                if (OnlineInterrupted()) { _waitInterrupted = true; break; }
+                yield return null;
+            }
             SetRollButton(false, "roll");
         }
 
@@ -1802,8 +1942,10 @@ namespace Game.Presentation.Greybox
         private IEnumerator WaitForChoice(List<GameAction> legal)
         {
             _hasChoice = false;
+            _waitInterrupted = false;
             while (!_hasChoice)
             {
+                if (OnlineInterrupted()) { _waitInterrupted = true; yield break; }
                 Vector2 screen;
                 if (TryGetTap(out screen))
                 {

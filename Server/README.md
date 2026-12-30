@@ -51,6 +51,24 @@ docker run -d --name p25 --restart unless-stopped -p 8080:8080 -v p25-data:/data
 
 Then put a reverse proxy with HTTPS in front (Caddy is the simplest) so phones can use `wss://`.
 
+## Free hosting on Render (current plan, 2026-12-30)
+
+The app connects to `wss://play.swiftconverts.com/ws`. That name is a DNS record in Cloudflare that points
+at wherever the server runs, so the server can move later without rebuilding the app.
+
+1. Push this repository to GitHub (the file `render.yaml` at the root describes the service).
+2. On https://render.com sign up with GitHub, then New > Blueprint, pick the `project25` repository, Apply.
+   Wait for the first deploy, then open `https://<service-name>.onrender.com/health`: it must show `"ok":true`.
+3. In the service: Settings > Custom Domains > Add `play.swiftconverts.com`.
+4. In Cloudflare, `swiftconverts.com` > DNS > Add record: type `CNAME`, name `play`,
+   target `<service-name>.onrender.com`, proxy status **DNS only** (grey cloud). Back on Render press Verify.
+5. Open `https://play.swiftconverts.com/health`.
+
+Limits of the free plan: the server sleeps after 15 minutes without any traffic and takes about a minute to
+wake (the app shows "Starting the game server" and keeps trying); guest accounts and rooms are kept in memory
+and on a temporary disk, so they are forgotten whenever the server sleeps or is redeployed. Fine for test
+rounds; a paid instance or an always-on virtual machine removes both limits without any change to the app.
+
 ## Messages
 
 Every message is one JSON object with a `t` field.

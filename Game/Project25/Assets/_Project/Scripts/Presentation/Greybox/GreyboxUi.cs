@@ -26,16 +26,23 @@ namespace Game.Presentation.Greybox
         public readonly Transform SafeRoot;
 
         public readonly Font Font;
+        /// <summary>The heavier cut, used wherever a label is asked for in bold.</summary>
+        public readonly Font BoldFont;
         public readonly Sprite Rounded;
         public readonly Sprite Circle;
 
         /// <summary>Called whenever any button made by this toolkit is pressed (for the tap sound).</summary>
         public Action Clicked;
+        private readonly bool _ownFont;
 
         public GreyboxUi()
         {
-            Font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            Rounded = MakeShape(96, 30);
+            // Baloo 2 (SIL Open Font License, see Resources/Fonts/Baloo2-LICENSE). Falls back to Unity's built-in font.
+            var builtIn = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font = Resources.Load<Font>("Fonts/Baloo2-Medium") ?? builtIn;
+            BoldFont = Resources.Load<Font>("Fonts/Baloo2-Bold") ?? Font;
+            _ownFont = Font != builtIn;
+            Rounded = MakeShape(96, 38);
             Circle = MakeShape(128, 64);
 
             var canvasGo = new GameObject("GreyboxCanvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -139,9 +146,10 @@ namespace Game.Presentation.Greybox
         public Text Label(string name, Transform parent, Vector2 anchor, Vector2 position, Vector2 size, int fontSize, TextAnchor alignment, Color color, bool bold = false)
         {
             var text = MakeRect(name, parent, anchor, position, size).gameObject.AddComponent<Text>();
-            text.font = Font;
+            // With our own typeface "bold" is a real heavier cut, not a fattened copy of the regular one.
+            text.font = bold ? BoldFont : Font;
             text.fontSize = fontSize;
-            text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            text.fontStyle = bold && !_ownFont ? FontStyle.Bold : FontStyle.Normal;
             text.alignment = alignment;
             text.color = color;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -169,6 +177,16 @@ namespace Game.Presentation.Greybox
         {
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
+            // A soft drop shadow and a clear pressed state, so buttons read as things to press.
+            var shadow = image.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.38f);
+            shadow.effectDistance = new Vector2(0f, -7f);
+            var colors = button.colors;
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
+            colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.6f);
+            colors.fadeDuration = 0.06f;
+            button.colors = colors;
             button.onClick.AddListener(() =>
             {
                 if (Clicked != null) Clicked();

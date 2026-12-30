@@ -43,6 +43,8 @@ namespace Game.Presentation.Online
 
         public bool Connected { get { return _socket != null && _socket.State == WebSocketState.Open; } }
         public bool Failed { get; private set; }
+        /// <summary>True when a message from the server is waiting to be read.</summary>
+        public bool HasPending { get { return !_inbox.IsEmpty; } }
         public string Error { get; private set; }
 
         public void Connect(string url, string name, string token)

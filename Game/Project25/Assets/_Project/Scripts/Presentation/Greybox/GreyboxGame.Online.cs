@@ -15,9 +15,10 @@ namespace Game.Presentation.Greybox
     /// </summary>
     public sealed partial class GreyboxGame
     {
-        // On an Android device "localhost" is the device itself; 10.0.2.2 is how the emulator reaches the PC.
-#if UNITY_ANDROID && !UNITY_EDITOR
-        private const string DefaultServer = "ws://10.0.2.2:5000/ws";
+        // Phones use the public server. The address field is hidden behind a small button for testing
+        // against a PC (emulator: ws://10.0.2.2:5000/ws) or a temporary tunnel.
+#if !UNITY_EDITOR
+        private const string DefaultServer = "wss://play.swiftconverts.com/ws";
 #else
         private const string DefaultServer = "ws://localhost:5000/ws";
 #endif
@@ -32,6 +33,14 @@ namespace Game.Presentation.Greybox
         private bool _onlineSent;
         private bool _onlineAuto; // automated test: this seat plays by itself
         private bool _dropTested;
+        private bool _waitInterrupted;
+        private int[] _localSeatColors;
+
+        // While the player is deciding, anything new from the server (or a lost connection) ends the wait.
+        private bool OnlineInterrupted()
+        {
+            return _onlineMode && _net != null && (_net.HasPending || _net.Failed);
+        }
         private int _onlineStates;
         private float _onlineDeadline;
         private int _timerShown = -1;
@@ -69,7 +78,7 @@ namespace Game.Presentation.Greybox
             _onlineNameLabel = _ui.Label("Name Label", g, GreyboxUi.Middle, new Vector2(0f, 672f), new Vector2(700f, 36f), 26, TextAnchor.MiddleLeft, faint);
             _nameInput = MakeInput(g, new Vector2(0f, 606f), size, PlayerPrefs.GetString("online.name", ""), 16);
             _onlineServerLabel = _ui.Label("Server Label", g, GreyboxUi.Middle, new Vector2(0f, 528f), new Vector2(700f, 36f), 26, TextAnchor.MiddleLeft, faint);
-            _serverInput = MakeInput(g, new Vector2(0f, 462f), size, PlayerPrefs.GetString("online.server", DefaultServer), 120);
+            _serverInput = MakeInput(g, new Vector2(0f, 462f), size, StartingServer(), 120);
 
             // The host sets up the game here: the same choices as the start screen.
             _ui.MakeButton("Players", g, GreyboxUi.Middle, new Vector2(-179f, 340f), half, "", 30, ButtonColor, CyclePlayers, out _onPlayersLabel);
@@ -85,9 +94,27 @@ namespace Game.Presentation.Greybox
             _onlineStatus = _ui.Label("Status", t, GreyboxUi.Middle, new Vector2(0f, -340f), new Vector2(980f, 280f), 34, TextAnchor.UpperCenter, Color.white);
             _onlineStartButton = _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -560f), new Vector2(700f, 130f), "", 52, GoColor, OnlineStart, out _onlineStartLabel);
             _ui.MakeButton("Back", t, GreyboxUi.Middle, new Vector2(0f, -710f), new Vector2(700f, 100f), "", 36, ButtonColor, CloseOnline, out _onlineBackLabel);
+            Text dots;
+            _ui.CircleButton("Advanced", t, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 84f, "...", 30, new Color(1f, 1f, 1f, 0.12f), ToggleServerField, out dots);
+            ShowServerField(Application.isEditor);
+
             _onlineStartButton.gameObject.SetActive(false);
             _onlinePanel.SetActive(false);
             BuildOnlineHud();
+            StartCoroutine(FirstLaunchLesson());
+        }
+
+        // The very first time the game is opened it goes straight into "How to play". The player can skip it,
+        // and it stays available from the start screen.
+        private IEnumerator FirstLaunchLesson()
+        {
+            yield return null;
+            yield return null;
+            if (PlayerPrefs.GetInt("tutorial.seen", 0) == 1) yield break;
+            if (_match != null || _tutorial || !_menuPanel.activeSelf || _onlinePanel.activeSelf || _settingsPanel.activeSelf) yield break;
+            PlayerPrefs.SetInt("tutorial.seen", 1);
+            PlayerPrefs.Save();
+            StartTutorial();
         }
 
         // Turn timer, chat button, chat bubble and the phrase picker. Only shown during an online match.
@@ -99,7 +126,8 @@ namespace Game.Presentation.Greybox
             _timerLabel.text = "";
             _chatBubble.text = "";
 
-            var button = _ui.MakeButton("Chat", hud, GreyboxUi.Middle, new Vector2(-420f, -690f), new Vector2(190f, 84f), "", 30, new Color(0.12f, 0.42f, 0.62f), ToggleChatPanel, out _chatButtonLabel);
+            // A round button stacked above the pause button, in the same corner and the same size.
+            var button = _ui.CircleButton("Chat", hud, GreyboxUi.BottomLeft, new Vector2(24f, 154f), 110f, "", 26, new Color(0.12f, 0.42f, 0.62f), ToggleChatPanel, out _chatButtonLabel);
             _chatButton = button.gameObject;
             _chatButton.SetActive(false);
 
@@ -164,6 +192,24 @@ namespace Game.Presentation.Greybox
                 _chatBubble.text = "";
                 _timerShown = -1;
             }
+        }
+
+        // Phones always start on the public server; an address typed for a test lasts until the app closes.
+        // Only the editor remembers its address between runs.
+        private static string StartingServer()
+        {
+            return Application.isEditor ? PlayerPrefs.GetString("online.server", DefaultServer) : DefaultServer;
+        }
+
+        private void ToggleServerField()
+        {
+            ShowServerField(!_serverInput.gameObject.activeSelf);
+        }
+
+        private void ShowServerField(bool visible)
+        {
+            _serverInput.gameObject.SetActive(visible);
+            _onlineServerLabel.gameObject.SetActive(visible);
         }
 
         // In a room the set-up controls disappear and the room details take their place.
@@ -245,6 +291,12 @@ namespace Game.Presentation.Greybox
                 _net.Close();
                 _net = null;
             }
+            if (_localSeatColors != null)
+            {
+                var mine = _localSeatColors;
+                _localSeatColors = null;
+                SetSeatColors(mine, false);
+            }
             _room = null;
             _onlineMode = false;
             _onlineSeat = -1;
@@ -287,8 +339,11 @@ namespace Game.Presentation.Greybox
             _net = new NetClient();
             _net.Connect(_serverInput.text.Trim(), _nameInput.text, PlayerPrefs.GetString("online.token", ""));
 
-            bool requested = false;
-            float waited = 0f;
+            // A free server sleeps when nobody is playing and takes about a minute to wake, so the first
+            // connection keeps trying for a while and says so instead of giving up.
+            const float WakeLimit = 100f;
+            bool requested = false, welcomed = false;
+            float waited = 0f, total = 0f;
             while (_onlinePanel.activeSelf && _net != null)
             {
                 ServerMessage m;
@@ -296,6 +351,8 @@ namespace Game.Presentation.Greybox
                 {
                     if (m.t == "welcome")
                     {
+                        welcomed = true;
+                        _onlineStatus.text = Loc.T("online_connecting");
                         PlayerPrefs.SetString("online.token", m.token);
                         PlayerPrefs.Save();
                         // The server may still hold a seat for this account in an older room. Creating or
@@ -325,6 +382,20 @@ namespace Game.Presentation.Greybox
                     }
                 }
                 if (_net == null) yield break;
+                waited += Time.unscaledDeltaTime;
+                total += Time.unscaledDeltaTime;
+                if (!welcomed && total < WakeLimit && (_net.Failed || waited > 12f))
+                {
+                    if (total > 6f) _onlineStatus.text = Loc.T("online_waking");
+                    _net.Close();
+                    float pause = 0f;
+                    while (pause < 2f && _onlinePanel.activeSelf) { pause += Time.unscaledDeltaTime; total += Time.unscaledDeltaTime; yield return null; }
+                    if (!_onlinePanel.activeSelf) { _net = null; yield break; }
+                    _net = new NetClient();
+                    _net.Connect(_serverInput.text.Trim(), _nameInput.text, PlayerPrefs.GetString("online.token", ""));
+                    waited = 0f;
+                    continue;
+                }
                 if (_net.Failed)
                 {
                     ShowOnlineSetup(true);
@@ -337,8 +408,7 @@ namespace Game.Presentation.Greybox
                     _net = null;
                     yield break;
                 }
-                waited += Time.unscaledDeltaTime;
-                if (!requested && waited > 10f)
+                if (!requested && waited > 12f)
                 {
                     _onlineStatus.text = Loc.T("online_failed", "timeout");
                     _net.Close();
@@ -361,7 +431,7 @@ namespace Game.Presentation.Greybox
             {
                 var seat = m.seats[i];
                 _onlineSeatNames[i] = seat.type == "Human" ? seat.name : null;
-                string who = seat.type == "Human" ? seat.name + (i == m.you ? " *" : "") : seat.type == "Bot" ? Loc.T("bot") : "...";
+                string who = seat.type == "Human" ? seat.name + (i == m.you ? " *" : "") : "...";
                 text.Append(Colored(i, PlayerName(i) + ": " + who)).Append("\n");
             }
             if (m.host != m.you) text.Append("\n").Append(Loc.T("online_wait_host"));
@@ -392,6 +462,10 @@ namespace Game.Presentation.Greybox
             var seats = new SeatKind[options.players];
             for (int i = 0; i < seats.Length; i++) seats[i] = i == _onlineSeat ? SeatKind.Human : SeatKind.Bot;
 
+            // Online every phone must show the same colour for the same seat, so the personal choice is set
+            // aside for the match and put back afterwards.
+            if (_localSeatColors == null) _localSeatColors = (int[])SeatColor.Clone();
+            SetSeatColors(new[] { 0, 1, 2, 3 }, false);
             _onlineMode = true;
             _onlineSent = false;
             _onlineStates = 0;
@@ -527,6 +601,7 @@ namespace Game.Presentation.Greybox
                     {
                         Say(Loc.T("tap_roll", name));
                         yield return WaitForRoll(!_onlineAuto, "roll");
+                        if (_waitInterrupted) continue;
                         _net.Send("{\"t\":\"roll\"}");
                         _onlineSent = true;
                     }
@@ -548,6 +623,7 @@ namespace Game.Presentation.Greybox
                                 Say(s.Phase == TurnPhase.AwaitingSwapChoice ? Loc.T("choose_swap", name) : Loc.T("choose", name, s.CurrentRoll));
                                 ShowHighlights(legal);
                                 yield return WaitForChoice(legal);
+                                if (_waitInterrupted) { ClearHighlights(); continue; }
                                 chosen = _choice;
                             }
                             ClearHighlights();

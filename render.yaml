@@ -1,0 +1,14 @@
+# Render blueprint: runs the game server (Server/) on Render's free plan.
+# Used once, from Render > New > Blueprint. See Server/README.md, "Free hosting on Render".
+services:
+  - type: web
+    name: p25-server
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"

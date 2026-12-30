@@ -179,6 +179,23 @@ Each tile has its own sound (`TileBoost`, `TileTrap`, `TileShield`, `TileSwap`, 
 - **Verified:** one full 3-seat match with tiles against server bots, from the Unity editor. Not yet verified: two real players, the emulator, a phone, reconnection from the game.
 - **Not yet online:** Knockout (a Knockout room plays as "every place"), quick match with strangers, chat buttons, reconnecting to a match from the game after a drop.
 
+## Interface pass and hosting (2026-12-30)
+
+- **Typeface:** Baloo 2 (SIL Open Font Licence, licence file beside the font in `Resources/Fonts`).
+- **Start:** a short home screen (Play, Online, How to play, Settings), then one "New game" screen.
+- **Colours:** each local seat picks its colour on the set-up screen; picking a colour another seat holds swaps
+  the two, so colours are never shared. Online still uses the fixed order (needs a server message).
+- **Special tiles are on by default** (owner decision); the set-up screens can switch them off.
+- **No "bot" wording** anywhere a player can see (owner decision): seats are "Human" or "Computer" at set-up
+  and carry no label during a match, local or online.
+- **Match screen:** player chips show one dot per pawn (gold = home, white = on the board, dark = at base);
+  the roll button has a white ring when it is waiting for a press; online, the chat button sits above pause.
+- **First launch:** the how-to-play lesson opens by itself once.
+- **Online address:** built into the app (`wss://play.swiftconverts.com/ws`); the address field is hidden behind
+  the small "..." button on the online screen, for tests against a PC. Hosting steps: `Server/README.md`.
+- **Online extras:** 20-second turn timer with auto-play, rejoin after a dropped connection, eight quick-chat
+  phrases, vibration on events.
+
 ## What the prototype deliberately is not
 - No saving of matches in progress or online play yet.
 - The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface and icons are still to come.
