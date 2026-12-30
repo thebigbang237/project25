@@ -121,6 +121,12 @@ namespace Game.Presentation.Greybox
         private Text _help;
         private readonly Text[] _seatLabels = new Text[4];
         private readonly Button[] _seatButtons = new Button[4];
+        // Saving an unfinished local game so it can be continued after the app was closed.
+        private const string SavedMatchKey = "saved.match";
+        private bool _savable, _savableNext, _resuming, _resumedMatch;
+        private string _turnSnapshot;
+        private Button _continueButton;
+        private Text _continueLabel;
         private int _menuPlayers = 4;
         private int _menuPawns = 4;
         private BotLevel _menuBots = BotLevel.Normal;
@@ -400,6 +406,9 @@ namespace Game.Presentation.Greybox
             OpenSetup();
             yield return Shot("m2-setup");
             CloseSetup();
+            OpenOnline();
+            yield return Shot("m3-online");
+            CloseOnline();
             _menuPanel.SetActive(false);
             OpenSettings(true);
             yield return Shot("s1-pause");
@@ -500,6 +509,11 @@ namespace Game.Presentation.Greybox
 
         private void Update()
         {
+            if (_lobbyCopiedUntil > 0f && Time.unscaledTime > _lobbyCopiedUntil)
+            {
+                _lobbyCopiedUntil = 0f;
+                if (_lobbyShare != null) _lobbyShare.text = Loc.T("lobby_share");
+            }
             float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 8f);
             for (int i = 0; i < _pulsing.Count; i++)
             {
@@ -706,7 +720,9 @@ namespace Game.Presentation.Greybox
             _rollButton = _ui.CircleButton("Roll", root, GreyboxUi.Bottom, new Vector2(0f, 24f), 230f, "", 44, GoColor, () => _rollTapped = true, out _rollLabel);
             _dieCaption = _ui.Label("Die Caption", root, GreyboxUi.Bottom, new Vector2(0f, 262f), new Vector2(700f, 40f), 28, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.85f));
 
-            _ui.CircleButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 110f, "x1", 32, ButtonColor, ToggleSpeed, out _speedLabel);
+            // Fast-forward is a testing tool: it only exists inside the Unity editor, never on a phone.
+            _ui.CircleButton("Speed", root, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 110f, "x1", 32, ButtonColor, ToggleSpeed, out _speedLabel)
+                .gameObject.SetActive(Application.isEditor);
             _ui.CircleButton("Menu", root, GreyboxUi.BottomLeft, new Vector2(24f, 24f), 110f, "II", 32, ButtonColor, () => OpenSettings(true), out _menuButtonLabel);
 
             // Tutorial instructions sit under the message bar, clear of the board and the duel panel.
@@ -798,6 +814,8 @@ namespace Game.Presentation.Greybox
             title.text = "PROJECT 25";
             _subtitle = _ui.Label("Subtitle", t, GreyboxUi.Middle, new Vector2(0f, 460f), new Vector2(1000f, 50f), 34, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.75f));
 
+            _continueButton = _ui.MakeButton("Continue", t, GreyboxUi.Middle, new Vector2(0f, 240f), new Vector2(720f, 120f), "", 44, new Color(0.80f, 0.52f, 0.10f), ContinueSaved, out _continueLabel);
+            _continueButton.gameObject.SetActive(false);
             _ui.MakeButton("Play", t, GreyboxUi.Middle, new Vector2(0f, 40f), new Vector2(720f, 190f), "", 76, GoColor, OpenSetup, out _playLabel);
             _ui.MakeButton("Online", t, GreyboxUi.Middle, new Vector2(0f, -160f), wide, "", 50, new Color(0.12f, 0.42f, 0.62f), OpenOnline, out _onlineMenuLabel);
             _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(-184f, -330f), half, "", 30, ButtonColor, StartTutorial, out _howToLabel);
@@ -875,6 +893,8 @@ namespace Game.Presentation.Greybox
             _botsLabel.text = Loc.T("bots_short", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
             _startLabel.text = Loc.T("start");
             _playLabel.text = Loc.T("play");
+            _continueLabel.text = Loc.T("continue");
+            RefreshHome();
             _setupTitle.text = Loc.T("setup_title");
             _setupBackLabel.text = Loc.T("online_back");
             RefreshOnlineTexts();
@@ -1048,8 +1068,80 @@ namespace Game.Presentation.Greybox
             _speedLabel.text = _fast ? "x4" : "x1";
         }
 
+        // The home screen offers "Continue" when a local game was left unfinished, and the online button
+        // turns into a way back when an online game may still be running.
+        private void RefreshHome()
+        {
+            if (_continueButton != null) _continueButton.gameObject.SetActive(PlayerPrefs.HasKey(SavedMatchKey));
+            if (_onlineMenuLabel != null)
+            {
+                _onlineMenuLabel.resizeTextForBestFit = true;
+                _onlineMenuLabel.resizeTextMinSize = 26;
+                _onlineMenuLabel.resizeTextMaxSize = 50;
+                _onlineMenuLabel.text = Loc.T(PlayerPrefs.GetInt("online.active", 0) == 1 ? "online_return" : "online");
+            }
+        }
+
+        // Keeps the position as it stood at the start of the current turn. Only ordinary local games are
+        // saved: not the lesson, not online games (the server holds those), not a knockout series.
+        private void SaveLocal()
+        {
+            if (!_savable || _match == null || _onlineMode || _tutorial || _turnSnapshot == null) return;
+            if (_match.State.Phase == TurnPhase.Finished) return;
+            string seats = "";
+            for (int i = 0; i < _match.PlayerCount; i++) seats += _match.IsHuman(i) ? "H" : "C";
+            PlayerPrefs.SetString(SavedMatchKey, _match.PlayerCount + "|" + _match.Config.PawnsPerPlayer + "|" + (_match.Config.PlayToLastPlace ? 1 : 0)
+                + "|" + (int)_match.BotLevel + "|" + seats + "|" + _turnSnapshot);
+            PlayerPrefs.Save();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SaveLocal();
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveLocal();
+        }
+
+        private void ContinueSaved()
+        {
+            GameState state;
+            string[] parts = PlayerPrefs.GetString(SavedMatchKey, "").Split(new[] { '|' }, 6);
+            try
+            {
+                int players = int.Parse(parts[0]);
+                state = GameStateCodec.Decode(parts[5]);
+                if (state == null || state.PlayerCount != players || parts[4].Length != players) throw new FormatException();
+                _menuPlayers = players;
+                _menuPawns = int.Parse(parts[1]);
+                _menuMode = int.Parse(parts[2]) == 0 ? 0 : 1;
+                _menuBots = (BotLevel)int.Parse(parts[3]);
+                for (int i = 0; i < players; i++) _menuSeats[i] = parts[4][i] == 'H' ? SeatKind.Human : SeatKind.Bot;
+            }
+            catch (Exception)
+            {
+                // A save from an older version that can no longer be read: drop it.
+                PlayerPrefs.DeleteKey(SavedMatchKey);
+                RefreshHome();
+                return;
+            }
+            _tutorial = false;
+            _lessonPanel.SetActive(false);
+            _previous.gameObject.SetActive(true);
+            _series = null;
+            _scenarioState = state;
+            _resuming = true;
+            _savableNext = true;
+            StartMatch();
+        }
+
         private void ShowMenu()
         {
+            SaveLocal();
+            _savable = false;
+            RefreshHome();
             StopAllCoroutines();
             ClearHighlights();
             LeaveDuelInstantly();
@@ -1144,6 +1236,9 @@ namespace Game.Presentation.Greybox
             _lessonPanel.SetActive(false);
             _previous.gameObject.SetActive(true);
             _series = _menuMode == 2 && _menuPlayers > 2 ? new KnockoutSeries(_menuPlayers) : null;
+            PlayerPrefs.DeleteKey(SavedMatchKey);
+            _resuming = false;
+            _savableNext = _series == null;
             StartMatch();
         }
 
@@ -1167,6 +1262,7 @@ namespace Game.Presentation.Greybox
 
             var config = RulesetConfig.ClassicV1();
             config.PawnsPerPlayer = pawnsEach;
+            if (_resuming) config.PlayToLastPlace = _menuMode != 0;
             if (!_tutorial && _scenarioState == null)
             {
                 config.PlayToLastPlace = _menuMode != 0;
@@ -1189,7 +1285,7 @@ namespace Game.Presentation.Greybox
             if (_scriptedDice != null || _tutorial) config.StuckSixChancePercent = 0;
             // The tutorial is scripted around the Normal bot, so it keeps it whatever the menu says.
             if (_onlineMode) config.PlayToLastPlace = _onlineMatchMode != 0;
-            bool tiles = _menuTiles && !_tutorial && _scriptedDice == null && !_onlineMode; // online, the server lays the tiles
+            bool tiles = _menuTiles && !_tutorial && _scriptedDice == null && !_onlineMode && !_resuming; // a continued game keeps its own tiles; // online, the server lays the tiles
             if (tiles)
             {
                 var layout = TileLayout.Generate(config, new SeededRandom((ulong)DateTime.UtcNow.Ticks ^ 0x7115UL), TilesPerBoard);
@@ -1197,6 +1293,11 @@ namespace Game.Presentation.Greybox
             }
             _match = new LocalMatch(config, seats, dice, _scenarioState, _tutorial ? BotLevel.Normal : _menuBots);
             _scenarioState = null;
+            _savable = _savableNext && !_onlineMode && !_tutorial;
+            _savableNext = false;
+            _resumedMatch = _resuming;
+            _resuming = false;
+            _turnSnapshot = null;
 
             BuildPawns();
             ApplyTileVisuals();
@@ -1239,7 +1340,7 @@ namespace Game.Presentation.Greybox
 
         private IEnumerator RunMatch()
         {
-            Say(Loc.T("starts", PlayerName(_match.State.ActivePlayer)));
+            if (!_resumedMatch) Say(Loc.T("starts", PlayerName(_match.State.ActivePlayer)));
             yield return Shot("01-start");
 
             while (_match.State.Phase != TurnPhase.Finished)
@@ -1249,6 +1350,7 @@ namespace Game.Presentation.Greybox
                 bool human = _match.IsHuman(player);
                 string name = PlayerName(player);
                 RefreshStatus();
+                if (_savable && s.Phase == TurnPhase.AwaitingRoll) _turnSnapshot = GameStateCodec.Encode(s);
 
                 switch (s.Phase)
                 {
@@ -1623,6 +1725,9 @@ namespace Game.Presentation.Greybox
 
         private void ShowGameOver()
         {
+            if (_savable) PlayerPrefs.DeleteKey(SavedMatchKey);
+            _savable = false;
+            if (_onlineMode) PlayerPrefs.SetInt("online.active", 0);
             RefreshStatus();
             var s = _match.State;
             var text = new System.Text.StringBuilder();

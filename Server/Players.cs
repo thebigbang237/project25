@@ -21,7 +21,7 @@ public sealed class ServerSettings
     public double TurnSeconds = 20;
     public double BotDelaySeconds = 1.2;
     public int MissedTurnsBeforeTakeover = 3;
-    public int QuickChatPhrases = 12;
+    public int QuickChatPhrases = 16; // 8 phrases, then 8 emoji
     public double ChatCooldownSeconds = 1.5;
     public double EmptyRoomMinutes = 10;
     public int MaxMessagesPerSecond = 30;

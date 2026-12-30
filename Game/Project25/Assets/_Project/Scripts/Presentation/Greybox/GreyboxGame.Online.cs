@@ -17,11 +17,8 @@ namespace Game.Presentation.Greybox
     {
         // Phones use the public server. The address field is hidden behind a small button for testing
         // against a PC (emulator: ws://10.0.2.2:5000/ws) or a temporary tunnel.
-#if !UNITY_EDITOR
+        // The automated online test in the editor uses the same public server.
         private const string DefaultServer = "wss://play.swiftconverts.com/ws";
-#else
-        private const string DefaultServer = "ws://localhost:5000/ws";
-#endif
         private GameObject _onlineSetup;
         private Text _onPlayersLabel, _onPawnsLabel, _onModeLabel, _onBotsLabel, _onTilesLabel;
 
@@ -51,7 +48,7 @@ namespace Game.Presentation.Greybox
 
         private GameObject _onlinePanel;
         private InputField _nameInput, _serverInput, _codeInput;
-        private Text _onlineTitle, _onlineStatus, _onlineNameLabel, _onlineServerLabel, _onlineCreateLabel, _onlineJoinLabel, _onlineStartLabel, _onlineBackLabel, _onlineMenuLabel;
+        private Text _onlineTitle, _onlineStatus, _onlineNameLabel, _onlineServerLabel, _onlineCreateLabel, _onlineJoinLabel, _onlineStartLabel, _onlineBackLabel, _onlineMenuLabel, _onlineJoinHeader, _onlineCreateHeader, _namePlaceholder, _codePlaceholder;
         private Button _onlineStartButton;
 
         private void BuildOnline()
@@ -75,27 +72,44 @@ namespace Game.Presentation.Greybox
             _onlineSetup = setup;
             var g = setup.transform;
 
-            _onlineNameLabel = _ui.Label("Name Label", g, GreyboxUi.Middle, new Vector2(0f, 672f), new Vector2(700f, 36f), 26, TextAnchor.MiddleLeft, faint);
-            _nameInput = MakeInput(g, new Vector2(0f, 606f), size, PlayerPrefs.GetString("online.name", ""), 16);
-            _onlineServerLabel = _ui.Label("Server Label", g, GreyboxUi.Middle, new Vector2(0f, 528f), new Vector2(700f, 36f), 26, TextAnchor.MiddleLeft, faint);
-            _serverInput = MakeInput(g, new Vector2(0f, 462f), size, StartingServer(), 120);
+            _onlineNameLabel = _ui.Label("Name Label", g, GreyboxUi.Middle, new Vector2(0f, 686f), new Vector2(700f, 36f), 26, TextAnchor.MiddleLeft, faint);
+            _nameInput = MakeInput(g, new Vector2(0f, 620f), size, PlayerPrefs.GetString("online.name", ""), 16, out _namePlaceholder);
+
+            // Two cards: joining a friend's room comes first, because most players arrive with a code.
+            var card = new Color(1f, 1f, 1f, 0.07f);
+            var accent = new Color(0.12f, 0.42f, 0.62f);
+            _ui.Panel("Join Card", g, GreyboxUi.Middle, new Vector2(0f, 440f), new Vector2(780f, 236f), card).raycastTarget = false;
+            _onlineJoinHeader = _ui.Label("Join Header", g, GreyboxUi.Middle, new Vector2(0f, 522f), new Vector2(700f, 40f), 28, TextAnchor.MiddleLeft, Theme.Rim, true);
+            _codeInput = MakeInput(g, new Vector2(-190f, 420f), new Vector2(320f, 104f), "", 5, out _codePlaceholder);
+            _codeInput.textComponent.alignment = TextAnchor.MiddleCenter;
+            _codeInput.textComponent.font = _ui.BoldFont;
+            _codeInput.textComponent.fontSize = 44;
+            _codePlaceholder.alignment = TextAnchor.MiddleCenter;
+            _codeInput.onValueChanged.AddListener(v => { string u = v.ToUpperInvariant(); if (u != v) _codeInput.text = u; });
+            _ui.MakeButton("Join", g, GreyboxUi.Middle, new Vector2(175f, 420f), new Vector2(350f, 104f), "", 38, accent, OnlineJoin, out _onlineJoinLabel);
 
             // The host sets up the game here: the same choices as the start screen.
-            _ui.MakeButton("Players", g, GreyboxUi.Middle, new Vector2(-179f, 340f), half, "", 30, ButtonColor, CyclePlayers, out _onPlayersLabel);
-            _ui.MakeButton("Pawns", g, GreyboxUi.Middle, new Vector2(179f, 340f), half, "", 30, ButtonColor, TogglePawns, out _onPawnsLabel);
-            _ui.MakeButton("Mode", g, GreyboxUi.Middle, new Vector2(0f, 238f), size, "", 30, ButtonColor, CycleMode, out _onModeLabel);
-            _ui.MakeButton("Bots", g, GreyboxUi.Middle, new Vector2(-179f, 136f), half, "", 30, ButtonColor, CycleBots, out _onBotsLabel);
-            _ui.MakeButton("Tiles", g, GreyboxUi.Middle, new Vector2(179f, 136f), half, "", 30, ButtonColor, ToggleTiles, out _onTilesLabel);
-            _ui.MakeButton("Create", g, GreyboxUi.Middle, new Vector2(0f, 14f), new Vector2(700f, 110f), "", 42, GoColor, OnlineCreate, out _onlineCreateLabel);
+            _ui.Panel("Create Card", g, GreyboxUi.Middle, new Vector2(0f, 22f), new Vector2(780f, 560f), card).raycastTarget = false;
+            _onlineCreateHeader = _ui.Label("Create Header", g, GreyboxUi.Middle, new Vector2(0f, 264f), new Vector2(700f, 40f), 28, TextAnchor.MiddleLeft, Theme.Rim, true);
+            _ui.MakeButton("Players", g, GreyboxUi.Middle, new Vector2(-179f, 176f), half, "", 30, ButtonColor, CyclePlayers, out _onPlayersLabel);
+            _ui.MakeButton("Pawns", g, GreyboxUi.Middle, new Vector2(179f, 176f), half, "", 30, ButtonColor, TogglePawns, out _onPawnsLabel);
+            _ui.MakeButton("Mode", g, GreyboxUi.Middle, new Vector2(0f, 74f), size, "", 30, ButtonColor, CycleMode, out _onModeLabel);
+            _ui.MakeButton("Bots", g, GreyboxUi.Middle, new Vector2(-179f, -28f), half, "", 30, ButtonColor, CycleBots, out _onBotsLabel);
+            _ui.MakeButton("Tiles", g, GreyboxUi.Middle, new Vector2(179f, -28f), half, "", 30, ButtonColor, ToggleTiles, out _onTilesLabel);
+            _ui.MakeButton("Create", g, GreyboxUi.Middle, new Vector2(0f, -160f), new Vector2(700f, 116f), "", 42, GoColor, OnlineCreate, out _onlineCreateLabel);
 
-            _codeInput = MakeInput(g, new Vector2(-190f, -130f), new Vector2(320f, 104f), "", 5);
-            _ui.MakeButton("Join", g, GreyboxUi.Middle, new Vector2(175f, -130f), new Vector2(350f, 104f), "", 38, ButtonColor, OnlineJoin, out _onlineJoinLabel);
+            // Only for tests against a PC: hidden unless the small "..." button is pressed.
+            _onlineServerLabel = _ui.Label("Server Label", g, GreyboxUi.Middle, new Vector2(0f, -520f), new Vector2(700f, 36f), 24, TextAnchor.MiddleLeft, faint);
+            Text unusedPlaceholder;
+            _serverInput = MakeInput(g, new Vector2(0f, -586f), new Vector2(700f, 84f), StartingServer(), 120, out unusedPlaceholder);
+            _serverInput.textComponent.fontSize = 28;
 
-            _onlineStatus = _ui.Label("Status", t, GreyboxUi.Middle, new Vector2(0f, -340f), new Vector2(980f, 280f), 34, TextAnchor.UpperCenter, Color.white);
+            _onlineStatus = _ui.Label("Status", t, GreyboxUi.Middle, new Vector2(0f, -390f), new Vector2(980f, 170f), 32, TextAnchor.UpperCenter, Color.white);
             _onlineStartButton = _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -560f), new Vector2(700f, 130f), "", 52, GoColor, OnlineStart, out _onlineStartLabel);
             _ui.MakeButton("Back", t, GreyboxUi.Middle, new Vector2(0f, -710f), new Vector2(700f, 100f), "", 36, ButtonColor, CloseOnline, out _onlineBackLabel);
+            BuildLobby(t);
             Text dots;
-            _ui.CircleButton("Advanced", t, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 84f, "...", 30, new Color(1f, 1f, 1f, 0.12f), ToggleServerField, out dots);
+            _advancedButton = _ui.CircleButton("Advanced", t, GreyboxUi.BottomRight, new Vector2(-24f, 24f), 84f, "...", 30, new Color(1f, 1f, 1f, 0.12f), ToggleServerField, out dots);
             ShowServerField(Application.isEditor);
 
             _onlineStartButton.gameObject.SetActive(false);
@@ -131,20 +145,90 @@ namespace Game.Presentation.Greybox
             _chatButton = button.gameObject;
             _chatButton.SetActive(false);
 
-            var panel = _ui.Panel("Chat Panel", hud, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(900f, 470f), new Color(0.03f, 0.04f, 0.08f, 0.96f));
+            // A low sheet just above the bottom buttons, so the board stays visible while choosing a phrase.
+            var panel = _ui.Panel("Chat Panel", hud, GreyboxUi.Bottom, new Vector2(0f, 284f), new Vector2(1048f, 212f), new Color(0.03f, 0.04f, 0.08f, 0.94f));
             _chatPanel = panel.gameObject;
+            var phrases = Group("Phrases", panel.transform);
+            var emoji = Group("Emoji", panel.transform);
+            _chatPhraseGroup = phrases.gameObject;
+            _chatEmojiGroup = emoji.gameObject;
             for (int i = 0; i < ChatPhrases; i++)
             {
                 int phrase = i;
+                var at = new Vector2((i % 4 - 1.5f) * 256f, i < 4 ? 48f : -48f);
                 Text label;
-                _ui.MakeButton("Phrase " + i, panel.transform, GreyboxUi.Middle, new Vector2(i % 2 == 0 ? -218f : 218f, 165f - (i / 2) * 110f), new Vector2(420f, 96f),
-                    "", 32, ButtonColor, () => SendChat(phrase), out label);
+                _ui.MakeButton("Phrase " + i, phrases, GreyboxUi.Middle, at, new Vector2(246f, 84f), "", 24, ButtonColor, () => SendChat(phrase), out label);
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 14;
+                label.resizeTextMaxSize = 24;
                 _chatPhraseLabels[i] = label;
+
+                Text none;
+                var face = _ui.MakeButton("Emoji " + i, emoji, GreyboxUi.Middle, at, new Vector2(246f, 84f), "", 24, ButtonColor, () => SendChat(ChatPhrases + phrase), out none);
+                var picture = _ui.Box("Picture", face.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(68f, 68f), Color.white);
+                picture.sprite = EmojiSprite(i);
+                picture.raycastTarget = false;
             }
+
+            // A tab on top of the sheet switches between ready-made phrases and emoji; the choice is remembered.
+            var tab = _ui.MakeButton("Chat Mode", panel.transform, GreyboxUi.Middle, new Vector2(434f, 146f), new Vector2(180f, 72f), "", 30, new Color(0.12f, 0.42f, 0.62f), ToggleChatMode, out _chatModeLabel);
+            _chatModePicture = _ui.Box("Picture", tab.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(52f, 52f), Color.white);
+            _chatModePicture.sprite = EmojiSprite(0);
+            _chatModePicture.raycastTarget = false;
+            _chatEmojiMode = PlayerPrefs.GetInt("chat.emoji", 0) == 1;
+            ApplyChatMode();
+
+            _chatEmojiShown = _ui.Box("Chat Emoji", hud, GreyboxUi.Top, new Vector2(0f, -400f), new Vector2(110f, 110f), Color.white);
+            _chatEmojiShown.raycastTarget = false;
+            _chatEmojiShown.gameObject.SetActive(false);
             _chatPanel.SetActive(false);
         }
 
         private readonly Text[] _chatPhraseLabels = new Text[ChatPhrases];
+
+        private GameObject _chatPhraseGroup, _chatEmojiGroup;
+        private Text _chatModeLabel;
+        private Image _chatModePicture, _chatEmojiShown;
+        private bool _chatEmojiMode;
+        private readonly Sprite[] _emojiSprites = new Sprite[ChatPhrases];
+
+        private static Transform Group(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            return go.transform;
+        }
+
+        // Emoji pictures are Noto Emoji (Apache 2.0), kept in Resources/Emoji.
+        private Sprite EmojiSprite(int index)
+        {
+            if (_emojiSprites[index] == null)
+            {
+                var texture = Resources.Load<Texture2D>("Emoji/emoji_" + index);
+                if (texture != null) _emojiSprites[index] = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+            }
+            return _emojiSprites[index];
+        }
+
+        private void ToggleChatMode()
+        {
+            _chatEmojiMode = !_chatEmojiMode;
+            PlayerPrefs.SetInt("chat.emoji", _chatEmojiMode ? 1 : 0);
+            ApplyChatMode();
+        }
+
+        // The tab shows what a press switches to: a face while phrases are listed, "Abc" while emoji are.
+        private void ApplyChatMode()
+        {
+            _chatPhraseGroup.SetActive(!_chatEmojiMode);
+            _chatEmojiGroup.SetActive(_chatEmojiMode);
+            _chatModeLabel.text = _chatEmojiMode ? "Abc" : "";
+            _chatModePicture.gameObject.SetActive(!_chatEmojiMode);
+        }
 
         private void ToggleChatPanel()
         {
@@ -160,9 +244,12 @@ namespace Game.Presentation.Greybox
 
         private void ShowChat(int seat, int phrase)
         {
-            if (phrase < 0 || phrase >= ChatPhrases || seat < 0 || seat > 3) return;
+            if (phrase < 0 || phrase >= ChatPhrases * 2 || seat < 0 || seat > 3) return;
             string who = _onlineSeatNames[seat] ?? PlayerName(seat);
-            _chatBubble.text = Colored(seat, who + ": " + Loc.T("chat_" + phrase));
+            bool picture = phrase >= ChatPhrases;
+            _chatBubble.text = Colored(seat, picture ? who : who + ": " + Loc.T("chat_" + phrase));
+            _chatEmojiShown.gameObject.SetActive(picture);
+            if (picture) _chatEmojiShown.sprite = EmojiSprite(phrase - ChatPhrases);
             _chatBubbleUntil = Time.unscaledTime + 3.5f;
             _audio.Play(Game.Presentation.Audio.Sfx.Tap);
         }
@@ -170,7 +257,11 @@ namespace Game.Presentation.Greybox
         // Called every frame of an online match: counts the turn clock down and clears an old chat line.
         private void TickOnlineHud()
         {
-            if (_chatBubble.text.Length > 0 && Time.unscaledTime > _chatBubbleUntil) _chatBubble.text = "";
+            if (_chatBubble.text.Length > 0 && Time.unscaledTime > _chatBubbleUntil)
+            {
+                _chatBubble.text = "";
+                _chatEmojiShown.gameObject.SetActive(false);
+            }
 
             var s = _match.State;
             bool humanTurn = s.Phase != TurnPhase.Finished && s.Phase != TurnPhase.AwaitingCheckpointRoll
@@ -190,6 +281,7 @@ namespace Game.Presentation.Greybox
                 _chatPanel.SetActive(false);
                 _timerLabel.text = "";
                 _chatBubble.text = "";
+                _chatEmojiShown.gameObject.SetActive(false);
                 _timerShown = -1;
             }
         }
@@ -200,6 +292,60 @@ namespace Game.Presentation.Greybox
         {
             return Application.isEditor ? PlayerPrefs.GetString("online.server", DefaultServer) : DefaultServer;
         }
+
+        // The waiting room: a card with the room code in large letters, the game's settings and who has joined.
+        private bool _lobbyShot;
+        private GameObject _lobby;
+        private Text _lobbyCodeCaption, _lobbyCode, _lobbyShare, _lobbySummary, _lobbyWait;
+        private readonly GameObject[] _lobbyRows = new GameObject[4];
+        private readonly Image[] _lobbyDots = new Image[4];
+        private readonly Text[] _lobbyNames = new Text[4];
+
+        private void BuildLobby(Transform parent)
+        {
+            var card = _ui.Panel("Lobby", parent, GreyboxUi.Middle, new Vector2(0f, 140f), new Vector2(820f, 1060f), new Color(1f, 1f, 1f, 0.07f));
+            card.raycastTarget = false;
+            _lobby = card.gameObject;
+            var c = card.transform;
+            var faint = new Color(1f, 1f, 1f, 0.7f);
+            _lobbyCodeCaption = _ui.Label("Code Caption", c, GreyboxUi.Middle, new Vector2(0f, 468f), new Vector2(760f, 40f), 30, TextAnchor.MiddleCenter, faint);
+            var plate = _ui.Panel("Code Plate", c, GreyboxUi.Middle, new Vector2(0f, 360f), new Vector2(560f, 160f), new Color(0.97f, 0.95f, 0.90f));
+            plate.raycastTarget = true;
+            var copy = plate.gameObject.AddComponent<Button>();
+            copy.targetGraphic = plate;
+            copy.onClick.AddListener(CopyRoomCode);
+            _lobbyCode = _ui.Label("Code", plate.transform, GreyboxUi.Middle, Vector2.zero, new Vector2(540f, 150f), 112, TextAnchor.MiddleCenter, new Color(0.10f, 0.11f, 0.20f), true);
+            _lobbyShare = _ui.Label("Share", c, GreyboxUi.Middle, new Vector2(0f, 248f), new Vector2(760f, 40f), 28, TextAnchor.MiddleCenter, Theme.Rim);
+            _lobbyShare.resizeTextForBestFit = true;
+            _lobbyShare.resizeTextMinSize = 18;
+            _lobbyShare.resizeTextMaxSize = 28;
+            _lobbySummary = _ui.Label("Summary", c, GreyboxUi.Middle, new Vector2(0f, 140f), new Vector2(760f, 130f), 28, TextAnchor.MiddleCenter, faint);
+            for (int i = 0; i < 4; i++)
+            {
+                var row = _ui.Panel("Seat " + i, c, GreyboxUi.Middle, new Vector2(0f, 10f - i * 100f), new Vector2(700f, 88f), new Color(1f, 1f, 1f, 0.08f));
+                row.raycastTarget = false;
+                _lobbyRows[i] = row.gameObject;
+                _lobbyDots[i] = _ui.Box("Dot", row.transform, GreyboxUi.Middle, new Vector2(-298f, 0f), new Vector2(50f, 50f), Color.white);
+                _lobbyDots[i].sprite = _ui.Circle;
+                _lobbyDots[i].raycastTarget = false;
+                _lobbyNames[i] = _ui.Label("Name", row.transform, GreyboxUi.Middle, new Vector2(34f, 0f), new Vector2(560f, 70f), 34, TextAnchor.MiddleLeft, Color.white, true);
+            }
+            _lobbyWait = _ui.Label("Wait", c, GreyboxUi.Middle, new Vector2(0f, -456f), new Vector2(760f, 44f), 30, TextAnchor.MiddleCenter, faint);
+            _lobby.SetActive(false);
+        }
+
+        // A tap (or a long press) on the code puts it on the phone's clipboard, ready to paste in a message.
+        private void CopyRoomCode()
+        {
+            if (_room == null || string.IsNullOrEmpty(_room.code)) return;
+            GUIUtility.systemCopyBuffer = _room.code;
+            _audio.Play(Game.Presentation.Audio.Sfx.Tap);
+            _lobbyShare.text = Loc.T("lobby_copied");
+            _lobbyCopiedUntil = Time.unscaledTime + 2f;
+        }
+
+        private float _lobbyCopiedUntil;
+        private Button _advancedButton;
 
         private void ToggleServerField()
         {
@@ -217,9 +363,11 @@ namespace Game.Presentation.Greybox
         {
             if (_onlineSetup == null) return;
             _onlineSetup.SetActive(setup);
+            if (setup && _lobby != null) _lobby.SetActive(false);
+            if (_advancedButton != null) _advancedButton.gameObject.SetActive(setup);
             var rect = (RectTransform)_onlineStatus.transform;
-            rect.anchoredPosition = new Vector2(0f, setup ? -340f : 150f);
-            rect.sizeDelta = new Vector2(980f, setup ? 280f : 900f);
+            rect.anchoredPosition = new Vector2(0f, setup ? -390f : -440f);
+            rect.sizeDelta = new Vector2(980f, setup ? 170f : 70f);
         }
 
         private string DescribeGame(int players, int pawns, int mode, bool tiles, int botLevel)
@@ -230,17 +378,25 @@ namespace Game.Presentation.Greybox
                 + Loc.T("bots_short", Loc.T(botLevel == 0 ? "bots_easy" : botLevel == 2 ? "bots_hard" : "bots_normal"));
         }
 
-        private InputField MakeInput(Transform parent, Vector2 position, Vector2 size, string initial, int limit)
+        // A light, rounded field with dark text and a faint hint shown while it is empty.
+        private InputField MakeInput(Transform parent, Vector2 position, Vector2 size, string initial, int limit, out Text placeholder)
         {
-            var box = _ui.Box("Input", parent, GreyboxUi.Middle, position, size, new Color(1f, 1f, 1f, 0.14f));
+            var box = _ui.Panel("Input", parent, GreyboxUi.Middle, position, size, new Color(0.97f, 0.95f, 0.90f));
             box.raycastTarget = true;
-            var text = _ui.Label("Text", box.transform, GreyboxUi.Middle, Vector2.zero, size - new Vector2(40f, 16f), 36, TextAnchor.MiddleLeft, Color.white);
+            var ink = new Color(0.10f, 0.11f, 0.20f);
+            var inner = size - new Vector2(48f, 12f);
+            placeholder = _ui.Label("Placeholder", box.transform, GreyboxUi.Middle, Vector2.zero, inner, 32, TextAnchor.MiddleLeft, new Color(ink.r, ink.g, ink.b, 0.42f));
+            var text = _ui.Label("Text", box.transform, GreyboxUi.Middle, Vector2.zero, inner, 36, TextAnchor.MiddleLeft, ink);
             text.supportRichText = false;
             var input = box.gameObject.AddComponent<InputField>();
             input.targetGraphic = box;
             input.textComponent = text;
+            input.placeholder = placeholder;
             input.lineType = InputField.LineType.SingleLine;
             input.characterLimit = limit;
+            input.selectionColor = new Color(0.95f, 0.70f, 0.20f, 0.45f);
+            input.caretColor = ink;
+            input.customCaretColor = true;
             input.text = initial;
             return input;
         }
@@ -248,10 +404,16 @@ namespace Game.Presentation.Greybox
         private void RefreshOnlineTexts()
         {
             if (_onlinePanel == null) return;
-            _onlineMenuLabel.text = Loc.T("online");
+            RefreshHome();
+            _lobbyCodeCaption.text = Loc.T("lobby_code");
+            _lobbyShare.text = Loc.T("lobby_share");
             _onlineTitle.text = Loc.T("online_title");
             _onlineNameLabel.text = Loc.T("online_name");
             _onlineServerLabel.text = Loc.T("online_server");
+            _onlineJoinHeader.text = Loc.T("online_join_header");
+            _onlineCreateHeader.text = Loc.T("online_create_header");
+            _namePlaceholder.text = Loc.T("online_name_hint");
+            _codePlaceholder.text = Loc.T("online_code_hint");
             _onlineCreateLabel.text = Loc.T("online_create");
             _onlineJoinLabel.text = Loc.T("online_join");
             _onlineStartLabel.text = Loc.T("start");
@@ -271,8 +433,14 @@ namespace Game.Presentation.Greybox
             _onlinePanel.transform.SetAsLastSibling();
             _onlinePanel.SetActive(true);
             ShowOnlineSetup(true);
-            _onlineStatus.text = Loc.T("online_hint");
+            _onlineStatus.text = "";
             RefreshOnlineTexts();
+            if (PlayerPrefs.GetInt("online.active", 0) == 1 && _net == null)
+            {
+                // An online game may still be running from before the app was closed: try to get back into it.
+                _onlineSetup.SetActive(false);
+                StartLobby((null));
+            }
         }
 
         private void CloseOnline()
@@ -300,6 +468,7 @@ namespace Game.Presentation.Greybox
             _room = null;
             _onlineMode = false;
             _onlineSeat = -1;
+            PlayerPrefs.SetInt("online.active", 0);
             SetOnlineHud(false);
             for (int i = 0; i < _onlineSeatNames.Length; i++) _onlineSeatNames[i] = null;
             if (_onlineStartButton != null) _onlineStartButton.gameObject.SetActive(false);
@@ -311,19 +480,28 @@ namespace Game.Presentation.Greybox
             int mode = Mathf.Min(_menuMode, 1);
             string create = "{\"t\":\"create\",\"players\":" + _menuPlayers + ",\"pawns\":" + _menuPawns + ",\"mode\":" + mode
                 + ",\"tiles\":" + (_menuTiles ? "true" : "false") + ",\"botLevel\":" + (int)_menuBots + "}";
-            StartCoroutine(OnlineLobby(create));
+            StartLobby((create));
         }
 
         private void OnlineJoin()
         {
             string code = NetClient.Clean(_codeInput.text).ToUpperInvariant();
             if (code.Length == 0) { _onlineStatus.text = Loc.T("online_need_code"); return; }
-            StartCoroutine(OnlineLobby("{\"t\":\"join\",\"code\":\"" + code + "\"}"));
+            StartLobby(("{\"t\":\"join\",\"code\":\"" + code + "\"}"));
         }
 
         private void OnlineStart()
         {
             if (_net != null) _net.Send("{\"t\":\"start\"}");
+        }
+
+        // Only one lobby conversation runs at a time: a new request replaces the one in progress.
+        private Coroutine _lobbyRoutine;
+
+        private void StartLobby(string firstRequest)
+        {
+            if (_lobbyRoutine != null) StopCoroutine(_lobbyRoutine);
+            _lobbyRoutine = StartCoroutine(OnlineLobby(firstRequest));
         }
 
         // Connects if needed, sends the first request, then stays in the lobby until the match starts.
@@ -342,8 +520,9 @@ namespace Game.Presentation.Greybox
             // A free server sleeps when nobody is playing and takes about a minute to wake, so the first
             // connection keeps trying for a while and says so instead of giving up.
             const float WakeLimit = 100f;
+            bool resume = firstRequest == null;
             bool requested = false, welcomed = false;
-            float waited = 0f, total = 0f;
+            float waited = 0f, total = 0f, sinceWelcome = 0f;
             while (_onlinePanel.activeSelf && _net != null)
             {
                 ServerMessage m;
@@ -358,7 +537,8 @@ namespace Game.Presentation.Greybox
                         // The server may still hold a seat for this account in an older room. Creating or
                         // joining is a fresh start, so that seat is given up first; the request goes out once
                         // the server confirms ("left"), and anything about the old room is ignored until then.
-                        _net.Send("{\"t\":\"leave\"}");
+                        if (resume) requested = true; // keep the seat: the server sends the room and the position next
+                        else _net.Send("{\"t\":\"leave\"}");
                     }
                     else if (m.t == "left" && !requested)
                     {
@@ -372,6 +552,7 @@ namespace Game.Presentation.Greybox
                         ShowRoom(m);
 #if UNITY_EDITOR
                         DevLog("ONLINE ROOM " + m.code + " seat " + m.you);
+                        if (_onlineAuto && !_lobbyShot) { _lobbyShot = true; bool was = _devShots; _devShots = true; yield return Shot("m4-lobby"); _devShots = was; }
 #endif
                     }
                     else if (m.t == "error") _onlineStatus.text = m.message;
@@ -384,6 +565,22 @@ namespace Game.Presentation.Greybox
                 if (_net == null) yield break;
                 waited += Time.unscaledDeltaTime;
                 total += Time.unscaledDeltaTime;
+                if (resume && welcomed && _room == null)
+                {
+                    sinceWelcome += Time.unscaledDeltaTime;
+                    if (sinceWelcome > 4f)
+                    {
+                        // The server no longer has that game (it ended, or the server restarted).
+                        PlayerPrefs.SetInt("online.active", 0);
+                        PlayerPrefs.Save();
+                        _net.Close();
+                        _net = null;
+                        ShowOnlineSetup(true);
+                        _onlineStatus.text = Loc.T("online_gone");
+                        RefreshHome();
+                        yield break;
+                    }
+                }
                 if (!welcomed && total < WakeLimit && (_net.Failed || waited > 12f))
                 {
                     if (total > 6f) _onlineStatus.text = Loc.T("online_waking");
@@ -410,6 +607,7 @@ namespace Game.Presentation.Greybox
                 }
                 if (!requested && waited > 12f)
                 {
+                    ShowOnlineSetup(true);
                     _onlineStatus.text = Loc.T("online_failed", "timeout");
                     _net.Close();
                     _net = null;
@@ -423,19 +621,25 @@ namespace Game.Presentation.Greybox
         {
             _room = m;
             _onlineSeat = m.you;
-            var text = new System.Text.StringBuilder();
             ShowOnlineSetup(false);
-            text.Append(Loc.T("online_room", m.code)).Append("\n\n");
-            text.Append("<size=30>").Append(DescribeGame(m.options.players, m.options.pawns, m.options.mode, m.options.tiles, m.options.botLevel)).Append("</size>\n\n");
-            for (int i = 0; i < m.seats.Length; i++)
+            _lobby.SetActive(true);
+            _lobbyCode.text = m.code;
+            _lobbySummary.text = DescribeGame(m.options.players, m.options.pawns, m.options.mode, m.options.tiles, m.options.botLevel);
+            for (int i = 0; i < 4; i++)
             {
+                bool used = i < m.seats.Length;
+                _lobbyRows[i].SetActive(used);
+                if (!used) continue;
                 var seat = m.seats[i];
-                _onlineSeatNames[i] = seat.type == "Human" ? seat.name : null;
-                string who = seat.type == "Human" ? seat.name + (i == m.you ? " *" : "") : "...";
-                text.Append(Colored(i, PlayerName(i) + ": " + who)).Append("\n");
+                bool person = seat.type == "Human";
+                _onlineSeatNames[i] = person ? seat.name : null;
+                // Online every phone shows the same colour for the same seat, whatever was chosen for local games.
+                _lobbyDots[i].color = Theme.Players[i];
+                _lobbyNames[i].text = person ? seat.name + (i == m.you ? "  " + Loc.T("lobby_you") : "") : Loc.T("lobby_open");
+                _lobbyNames[i].color = person ? Color.white : new Color(1f, 1f, 1f, 0.45f);
             }
-            if (m.host != m.you) text.Append("\n").Append(Loc.T("online_wait_host"));
-            _onlineStatus.text = text.ToString();
+            _lobbyWait.text = m.host != m.you ? Loc.T("online_wait_host") : "";
+            _onlineStatus.text = "";
             _onlineStartButton.gameObject.SetActive(m.host == m.you && !m.started);
             RefreshOnlineTexts();
             if (_onlineMode) RefreshStatus();
@@ -458,6 +662,8 @@ namespace Game.Presentation.Greybox
 
         private void BeginOnlineMatch(ServerMessage first)
         {
+            PlayerPrefs.SetInt("online.active", 1);
+            PlayerPrefs.Save();
             var options = _room.options;
             var seats = new SeatKind[options.players];
             for (int i = 0; i < seats.Length; i++) seats[i] = i == _onlineSeat ? SeatKind.Human : SeatKind.Bot;
@@ -582,6 +788,8 @@ namespace Game.Presentation.Greybox
                         Say(Loc.T("online_lost"));
                         yield return new WaitForSecondsRealtime(2.5f);
                         LeaveOnline();
+                        PlayerPrefs.SetInt("online.active", 1); // the game may still be running: offer a way back
+                        PlayerPrefs.Save();
                         ShowMenu();
                         yield break;
                     }
