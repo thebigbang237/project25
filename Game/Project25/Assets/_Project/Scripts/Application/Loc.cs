@@ -134,6 +134,7 @@ namespace Game.App
             { "lobby_copied", new[] { "Code copied", "Code copié" } },
             { "lobby_open", new[] { "Open seat", "Place libre" } },
             { "lobby_you", new[] { "(you)", "(vous)" } },
+            { "online_take_back", new[] { "I'M BACK - LET ME PLAY", "JE SUIS LÀ - JE REPRENDS LA MAIN" } },
             { "online_create", new[] { "CREATE A ROOM", "CRÉER UNE SALLE" } },
             { "online_join", new[] { "JOIN", "REJOINDRE" } },
             { "online_back", new[] { "BACK", "RETOUR" } },

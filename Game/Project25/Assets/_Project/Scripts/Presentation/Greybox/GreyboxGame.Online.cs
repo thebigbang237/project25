@@ -178,6 +178,13 @@ namespace Game.Presentation.Greybox
             _chatEmojiMode = PlayerPrefs.GetInt("chat.emoji", 0) == 1;
             ApplyChatMode();
 
+            // Shown when the server has been playing this player's seat after missed turns: one press gives it back.
+            _takeBackButton = _ui.MakeButton("Take Back", hud, GreyboxUi.Bottom, new Vector2(0f, 300f), new Vector2(820f, 150f), "", 46, GoColor, TakeBackSeat, out _takeBackLabel).gameObject;
+            _takeBackLabel.resizeTextForBestFit = true;
+            _takeBackLabel.resizeTextMinSize = 26;
+            _takeBackLabel.resizeTextMaxSize = 46;
+            _takeBackButton.SetActive(false);
+
             _chatEmojiShown = _ui.Box("Chat Emoji", hud, GreyboxUi.Top, new Vector2(0f, -400f), new Vector2(110f, 110f), Color.white);
             _chatEmojiShown.raycastTarget = false;
             _chatEmojiShown.gameObject.SetActive(false);
@@ -230,6 +237,15 @@ namespace Game.Presentation.Greybox
             _chatModePicture.gameObject.SetActive(!_chatEmojiMode);
         }
 
+        private GameObject _takeBackButton;
+        private Text _takeBackLabel;
+
+        private void TakeBackSeat()
+        {
+            _takeBackButton.SetActive(false);
+            if (_net != null) _net.Send("{\"t\":\"back\"}");
+        }
+
         private void ToggleChatPanel()
         {
             _chatPanel.transform.SetAsLastSibling();
@@ -279,6 +295,7 @@ namespace Game.Presentation.Greybox
             if (!visible)
             {
                 _chatPanel.SetActive(false);
+                _takeBackButton.SetActive(false);
                 _timerLabel.text = "";
                 _chatBubble.text = "";
                 _chatEmojiShown.gameObject.SetActive(false);
@@ -639,6 +656,10 @@ namespace Game.Presentation.Greybox
                 _lobbyNames[i].color = person ? Color.white : new Color(1f, 1f, 1f, 0.45f);
             }
             _lobbyWait.text = m.host != m.you ? Loc.T("online_wait_host") : "";
+            bool playedForMe = _onlineMode && m.started && m.you >= 0 && m.you < m.seats.Length && m.seats[m.you].takenOver;
+            _takeBackLabel.text = Loc.T("online_take_back");
+            if (playedForMe) _takeBackButton.transform.SetAsLastSibling();
+            _takeBackButton.SetActive(playedForMe);
             _onlineStatus.text = "";
             _onlineStartButton.gameObject.SetActive(m.host == m.you && !m.started);
             RefreshOnlineTexts();

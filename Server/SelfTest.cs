@@ -36,6 +36,7 @@ public static class SelfTest
             await ReconnectKeepsTheSeat();
             settings.TurnSeconds = 0.15;
             await SilentPlayerIsPlayedFor();
+            await ComingBackRestoresControl();
             settings.TurnSeconds = 30;
             await KnockoutWithBotsOverTheNetwork();
             AccountsSurviveARestart(settings);
@@ -153,6 +154,38 @@ public static class SelfTest
         await Task.WhenAll(playA, playB);
         Check(playA.Result == playB.Result, "match completes after a reconnect");
         Console.WriteLine("  a dropped player reconnected with their token and finished the match");
+    }
+
+    private static async Task ComingBackRestoresControl()
+    {
+        await using var a = await Client.Connect("Awa");
+        await using var b = await Client.Connect("Back");
+        a.Send(new { t = "create", players = 2, pawns = 4 });
+        string code = (await a.Wait("room")).GetProperty("code").GetString();
+        b.Send(new { t = "join", code });
+        await b.Wait("room");
+        a.Send(new { t = "start", bots = false });
+
+        // Nobody answers, so seat 1 is taken over; then its player asks for it back.
+        async Task<bool> Until(Client c, Func<JsonElement, bool> test, int seconds)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(seconds);
+            while (DateTime.UtcNow < limit)
+            {
+                var m = await c.Next();
+                if (m.GetProperty("t").GetString() == "room" && test(m)) return true;
+            }
+            return false;
+        }
+        bool Taken(JsonElement room, int seat) => room.GetProperty("seats")[seat].GetProperty("takenOver").GetBoolean();
+
+        Check(await Until(b, m => Taken(m, 1), 60), "the silent seat is taken over");
+        b.Send(new { t = "back" });
+        Check(await Until(b, m => !Taken(m, 1), 10), "asking for the seat back returns it");
+
+        a.Send(new { t = "leave" });
+        Check(await Until(b, m => m.GetProperty("host").GetInt32() == 1, 10), "the room carries on under a new host when its maker leaves");
+        Console.WriteLine("  a player took their seat back, and the room survived its maker leaving");
     }
 
     private static async Task SilentPlayerIsPlayedFor()

@@ -110,6 +110,7 @@ public static class Session
             case "roll": return room == null ? "You are not in a room." : room.Roll(player);
             case "act": return room == null ? "You are not in a room." : room.Act(player, Number(m, "pawn", -1), Number(m, "to", -1));
             case "chat": return room == null ? "You are not in a room." : room.Chat(player, Number(m, "phrase", -1));
+            case "back": return room == null ? "You are not in a room." : room.TakeBack(player);
             case "next": return room == null ? "You are not in a room." : room.NextRound(player);
             case "leave":
                 room?.Leave(player);

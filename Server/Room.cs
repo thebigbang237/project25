@@ -158,6 +158,7 @@ public sealed class Room
                 // Mid-match: the seat stays on the board and the server plays it.
                 Seats[seat].TakenOver = true;
                 Seats[seat].Player = null;
+                if (player == Host) Host = FirstHuman(); // the room carries on without the player who made it
                 if (FirstHuman() == null) Closed = true;
             }
             SendRoom();
@@ -229,11 +230,49 @@ public sealed class Room
         }
     }
 
+    /// <summary>
+    /// A player whose seat the server has been playing (after missed turns) asks for it back. They get a
+    /// full turn clock if it is their turn right now.
+    /// </summary>
+    public string TakeBack(Player player)
+    {
+        lock (_gate)
+        {
+            int seat = SeatOf(player);
+            if (seat < 0) return "You are not in this room.";
+            if (!Seats[seat].TakenOver && Seats[seat].MissedTurns == 0) return null;
+            Seats[seat].TakenOver = false;
+            Seats[seat].MissedTurns = 0;
+            if (Started && State.Phase != TurnPhase.Finished && State.ActivePlayer == seat) ArmClock();
+            SendRoom();
+            Touch();
+            return null;
+        }
+    }
+
+    private DateTime? _hostGoneSince;
+
     /// <summary>Called a few times a second: plays bot seats, and human seats whose time ran out.</summary>
     public void Tick(DateTime now)
     {
         lock (_gate)
         {
+            // In the waiting room, a host whose phone has been gone for a while hands the Start button on.
+            if (!Started && !Closed && Host != null)
+            {
+                if (Host.Connected) _hostGoneSince = null;
+                else
+                {
+                    _hostGoneSince ??= now;
+                    if ((now - _hostGoneSince.Value).TotalSeconds > _settings.HostAwaySeconds)
+                    {
+                        Player next = null;
+                        foreach (var s in Seats) if (s.Type == SeatType.Human && s.Player != null && s.Player.Connected) { next = s.Player; break; }
+                        if (next != null) { Host = next; _hostGoneSince = null; SendRoom(); }
+                    }
+                }
+            }
+
             if (!Started || Closed || State.Phase == TurnPhase.Finished) return;
             int seatIndex = State.ActivePlayer;
             var seat = Seats[seatIndex];
