@@ -31,6 +31,14 @@ namespace Game.Presentation.Greybox
         private readonly string[] _onlineSeatNames = new string[4];
         private bool _onlineSent;
         private bool _onlineAuto; // automated test: this seat plays by itself
+        private bool _dropTested;
+        private int _onlineStates;
+        private float _onlineDeadline;
+        private int _timerShown = -1;
+        private Text _timerLabel, _chatBubble, _chatButtonLabel;
+        private GameObject _chatButton, _chatPanel;
+        private float _chatBubbleUntil;
+        private const int ChatPhrases = 8;
 
         private GameObject _onlinePanel;
         private InputField _nameInput, _serverInput, _codeInput;
@@ -79,6 +87,83 @@ namespace Game.Presentation.Greybox
             _ui.MakeButton("Back", t, GreyboxUi.Middle, new Vector2(0f, -710f), new Vector2(700f, 100f), "", 36, ButtonColor, CloseOnline, out _onlineBackLabel);
             _onlineStartButton.gameObject.SetActive(false);
             _onlinePanel.SetActive(false);
+            BuildOnlineHud();
+        }
+
+        // Turn timer, chat button, chat bubble and the phrase picker. Only shown during an online match.
+        private void BuildOnlineHud()
+        {
+            var hud = _previous.transform.parent;
+            _timerLabel = _ui.Label("Turn Timer", hud, GreyboxUi.Top, new Vector2(0f, -268f), new Vector2(600f, 40f), 30, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.4f), true);
+            _chatBubble = _ui.Label("Chat Bubble", hud, GreyboxUi.Top, new Vector2(0f, -318f), new Vector2(1000f, 56f), 40, TextAnchor.MiddleCenter, Color.white, true);
+            _timerLabel.text = "";
+            _chatBubble.text = "";
+
+            var button = _ui.MakeButton("Chat", hud, GreyboxUi.Middle, new Vector2(-420f, -690f), new Vector2(190f, 84f), "", 30, new Color(0.12f, 0.42f, 0.62f), ToggleChatPanel, out _chatButtonLabel);
+            _chatButton = button.gameObject;
+            _chatButton.SetActive(false);
+
+            var panel = _ui.Panel("Chat Panel", hud, GreyboxUi.Middle, new Vector2(0f, -250f), new Vector2(900f, 470f), new Color(0.03f, 0.04f, 0.08f, 0.96f));
+            _chatPanel = panel.gameObject;
+            for (int i = 0; i < ChatPhrases; i++)
+            {
+                int phrase = i;
+                Text label;
+                _ui.MakeButton("Phrase " + i, panel.transform, GreyboxUi.Middle, new Vector2(i % 2 == 0 ? -218f : 218f, 165f - (i / 2) * 110f), new Vector2(420f, 96f),
+                    "", 32, ButtonColor, () => SendChat(phrase), out label);
+                _chatPhraseLabels[i] = label;
+            }
+            _chatPanel.SetActive(false);
+        }
+
+        private readonly Text[] _chatPhraseLabels = new Text[ChatPhrases];
+
+        private void ToggleChatPanel()
+        {
+            _chatPanel.transform.SetAsLastSibling();
+            _chatPanel.SetActive(!_chatPanel.activeSelf);
+        }
+
+        private void SendChat(int phrase)
+        {
+            _chatPanel.SetActive(false);
+            if (_net != null) _net.Send("{\"t\":\"chat\",\"phrase\":" + phrase + "}");
+        }
+
+        private void ShowChat(int seat, int phrase)
+        {
+            if (phrase < 0 || phrase >= ChatPhrases || seat < 0 || seat > 3) return;
+            string who = _onlineSeatNames[seat] ?? PlayerName(seat);
+            _chatBubble.text = Colored(seat, who + ": " + Loc.T("chat_" + phrase));
+            _chatBubbleUntil = Time.unscaledTime + 3.5f;
+            _audio.Play(Game.Presentation.Audio.Sfx.Tap);
+        }
+
+        // Called every frame of an online match: counts the turn clock down and clears an old chat line.
+        private void TickOnlineHud()
+        {
+            if (_chatBubble.text.Length > 0 && Time.unscaledTime > _chatBubbleUntil) _chatBubble.text = "";
+
+            var s = _match.State;
+            bool humanTurn = s.Phase != TurnPhase.Finished && s.Phase != TurnPhase.AwaitingCheckpointRoll
+                && (s.ActivePlayer == _onlineSeat || _onlineSeatNames[s.ActivePlayer] != null);
+            int left = humanTurn ? Mathf.Max(0, Mathf.CeilToInt(_onlineDeadline - Time.unscaledTime)) : -1;
+            if (left == _timerShown) return;
+            _timerShown = left;
+            _timerLabel.text = left < 0 ? "" : Loc.T("turn_timer", left);
+        }
+
+        private void SetOnlineHud(bool visible)
+        {
+            if (_chatButton == null) return;
+            _chatButton.SetActive(visible);
+            if (!visible)
+            {
+                _chatPanel.SetActive(false);
+                _timerLabel.text = "";
+                _chatBubble.text = "";
+                _timerShown = -1;
+            }
         }
 
         // In a room the set-up controls disappear and the room details take their place.
@@ -125,6 +210,8 @@ namespace Game.Presentation.Greybox
             _onlineJoinLabel.text = Loc.T("online_join");
             _onlineStartLabel.text = Loc.T("start");
             _onlineBackLabel.text = Loc.T(_room != null ? "online_leave" : "online_back");
+            _chatButtonLabel.text = Loc.T("chat");
+            for (int i = 0; i < ChatPhrases; i++) _chatPhraseLabels[i].text = Loc.T("chat_" + i);
             _onPlayersLabel.text = Loc.T("players", _menuPlayers);
             _onPawnsLabel.text = Loc.T("pawns_short", _menuPawns);
             _onModeLabel.text = Loc.T(_menuMode == 0 ? "mode_classic" : _menuMode == 1 ? "mode_ranked" : "mode_knockout");
@@ -161,6 +248,7 @@ namespace Game.Presentation.Greybox
             _room = null;
             _onlineMode = false;
             _onlineSeat = -1;
+            SetOnlineHud(false);
             for (int i = 0; i < _onlineSeatNames.Length; i++) _onlineSeatNames[i] = null;
             if (_onlineStartButton != null) _onlineStartButton.gameObject.SetActive(false);
         }
@@ -306,6 +394,10 @@ namespace Game.Presentation.Greybox
 
             _onlineMode = true;
             _onlineSent = false;
+            _onlineStates = 0;
+            _dropTested = false;
+            _onlineDeadline = Time.unscaledTime + first.secondsLeft;
+            SetOnlineHud(true);
             _onlineMatchMode = options.mode;
             _series = null;
             _tutorial = false;
@@ -314,6 +406,17 @@ namespace Game.Presentation.Greybox
             _onlinePanel.SetActive(false);
             _scenarioState = GameStateCodec.Decode(first.state);
             BeginMatch(options.pawns, seats); // stops every coroutine and starts RunOnlineMatch
+            StartCoroutine(OnlineHudLoop());
+        }
+
+        // Runs beside the match so the clock keeps counting while the player is deciding.
+        private IEnumerator OnlineHudLoop()
+        {
+            while (_onlineMode && _match != null)
+            {
+                TickOnlineHud();
+                yield return null;
+            }
         }
 
         private int _onlineMatchMode;
@@ -328,6 +431,7 @@ namespace Game.Presentation.Greybox
                 if (_net.TryNext(out m))
                 {
                     if (m.t == "room") { ShowRoom(m); continue; }
+                    if (m.t == "chat") { ShowChat(m.seat, m.phrase); continue; }
                     if (m.t == "error") { Say(m.message); _onlineSent = false; continue; }
                     if (m.t != "state") continue;
 
@@ -351,8 +455,29 @@ namespace Game.Presentation.Greybox
                     ClearHighlights();
                     SetRollButton(false, "roll");
                     _match.Adopt(state);
-                    if (events.Count > 0) yield return ShowStep(StepResult.FromServer(state, events), roller ?? "");
+                    _onlineDeadline = Time.unscaledTime + m.secondsLeft;
+                    _onlineStates++;
+                    if (events.Count > 0)
+                    {
+                        yield return ShowStep(StepResult.FromServer(state, events), roller ?? "");
+                    }
+                    else
+                    {
+                        // A state with no events is a catch-up after (re)joining: put everything where it now is.
+                        yield return SyncPawns(0.3f);
+                        RefreshShields();
+                        UpdateTileOccupancy();
+                        ApplyTileVisuals();
+                    }
                     RefreshStatus();
+#if UNITY_EDITOR
+                    if (_onlineAuto && !_dropTested && _onlineStates == 15)
+                    {
+                        _dropTested = true;
+                        DevLog("ONLINE TEST dropping the connection on purpose");
+                        _net.Close();
+                    }
+#endif
 
                     if (state.Phase == TurnPhase.Finished)
                     {
@@ -364,11 +489,33 @@ namespace Game.Presentation.Greybox
 
                 if (_net.Failed)
                 {
-                    Say(Loc.T("online_lost"));
-                    yield return new WaitForSecondsRealtime(2.5f);
-                    LeaveOnline();
-                    ShowMenu();
-                    yield break;
+                    // The server keeps the seat. Try to get back in before giving up.
+                    bool back = false;
+                    ClearHighlights();
+                    SetRollButton(false, "roll");
+                    for (int attempt = 0; attempt < 8 && !back; attempt++)
+                    {
+                        Say(Loc.T("online_reconnecting"));
+                        var fresh = new NetClient();
+                        fresh.Connect(PlayerPrefs.GetString("online.server", DefaultServer).Trim(), PlayerPrefs.GetString("online.name", ""), PlayerPrefs.GetString("online.token", ""));
+                        float waited = 0f;
+                        while (waited < 5f && !fresh.Connected && !fresh.Failed) { waited += Time.unscaledDeltaTime; yield return null; }
+                        if (fresh.Connected) { _net = fresh; back = true; }
+                        else { fresh.Close(); yield return new WaitForSecondsRealtime(2f); }
+                    }
+                    if (!back)
+                    {
+                        Say(Loc.T("online_lost"));
+                        yield return new WaitForSecondsRealtime(2.5f);
+                        LeaveOnline();
+                        ShowMenu();
+                        yield break;
+                    }
+                    _onlineSent = false;
+#if UNITY_EDITOR
+                    DevLog("ONLINE RECONNECTED");
+#endif
+                    continue;
                 }
 
                 // Nothing waiting from the server: if it is this player's turn, ask them.
