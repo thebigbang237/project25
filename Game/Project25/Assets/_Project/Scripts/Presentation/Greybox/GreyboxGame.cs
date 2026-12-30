@@ -18,7 +18,7 @@ namespace Game.Presentation.Greybox
     /// of the Blender kit. It only presents: every outcome comes from Game.Core through
     /// <see cref="LocalMatch"/>, and what is shown is driven by the events each step returns.
     /// </summary>
-    public sealed class GreyboxGame : MonoBehaviour
+    public sealed partial class GreyboxGame : MonoBehaviour
     {
         private const string SceneName = "Sandbox_Greybox";
 
@@ -255,6 +255,7 @@ namespace Game.Presentation.Greybox
             BuildMenu();
             BuildGameOver();
             BuildSettings();
+            BuildOnline();
             _ui.Clicked = () => _audio.Play(Sfx.Tap);
             RefreshTexts();
             ShowMenu();
@@ -295,6 +296,14 @@ namespace Game.Presentation.Greybox
                 System.IO.Directory.CreateDirectory("Logs/shots");
                 StartMatch();
                 Time.timeScale = 8f;
+            }
+            else if (PlayerPrefs.GetString(ScenarioPrefKey, "") == "online")
+            {
+                PlayerPrefs.DeleteKey(ScenarioPrefKey);
+                _audio.Muted = true;
+                _audio.ApplySettings();
+                StartOnlineTest();
+                Time.timeScale = 4f;
             }
             else if (PlayerPrefs.GetString(ScenarioPrefKey, "").StartsWith("theme"))
             {
@@ -722,7 +731,8 @@ namespace Game.Presentation.Greybox
             _ui.MakeButton("Pawns", t, GreyboxUi.Middle, new Vector2(0f, -236f), size, "", 34, ButtonColor, TogglePawns, out _pawnsLabel);
             _ui.MakeButton("Mode", t, GreyboxUi.Middle, new Vector2(0f, -344f), size, "", 34, ButtonColor, CycleMode, out _modeLabel);
             _ui.MakeButton("Start", t, GreyboxUi.Middle, new Vector2(0f, -480f), new Vector2(640f, 130f), "", 60, GoColor, StartFromMenu, out _startLabel);
-            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(0f, -612f), size, "", 36, ButtonColor, StartTutorial, out _howToLabel);
+            _ui.MakeButton("How To Play", t, GreyboxUi.Middle, new Vector2(-164f, -612f), half, "", 28, ButtonColor, StartTutorial, out _howToLabel);
+            _ui.MakeButton("Online", t, GreyboxUi.Middle, new Vector2(164f, -612f), half, "", 28, new Color(0.12f, 0.42f, 0.62f), OpenOnline, out _onlineMenuLabel);
             _help = _ui.Label("Help", t, GreyboxUi.Middle, new Vector2(0f, -860f), new Vector2(980f, 360f), 26, TextAnchor.UpperCenter, new Color(1f, 1f, 1f, 0.75f));
         }
 
@@ -755,6 +765,7 @@ namespace Game.Presentation.Greybox
             _tilesLabel.text = Loc.T(_menuTiles ? "tiles_on" : "tiles_off");
             _botsLabel.text = Loc.T("bots_short", Loc.T(_menuBots == BotLevel.Easy ? "bots_easy" : _menuBots == BotLevel.Hard ? "bots_hard" : "bots_normal"));
             _startLabel.text = Loc.T("start");
+            RefreshOnlineTexts();
             _howToLabel.text = Loc.T("how_to_play");
             _lessonSkipLabel.text = Loc.T("skip");
             _newGameLabel.text = Loc.T("new_game");
@@ -823,6 +834,7 @@ namespace Game.Presentation.Greybox
         {
             _settingsPanel.SetActive(false);
             _pausedMatch = false;
+            LeaveOnline();
             ShowMenu();
         }
 
@@ -967,7 +979,8 @@ namespace Game.Presentation.Greybox
                 _chipOutline[p].color = active ? Color.white : new Color(1f, 1f, 1f, 0f);
                 _chipBack[p].color = active ? PlayerColors[p] : PlayerColors[p] * 0.55f;
                 bool bot = _match != null ? !_match.IsHuman(p) : _menuSeats[p] == SeatKind.Bot;
-                _chipName[p].text = PlayerName(p) + (bot ? "  <size=18>" + Loc.T("bot") + "</size>" : "");
+                string tag = _onlineMode && _onlineSeatNames[p] != null ? _onlineSeatNames[p] : bot ? Loc.T("bot") : "";
+                _chipName[p].text = PlayerName(p) + (tag.Length > 0 ? "  <size=18>" + tag + "</size>" : "");
 
                 if (_match != null && !_match.State.IsPlaying(p))
                 {
@@ -1041,7 +1054,8 @@ namespace Game.Presentation.Greybox
             // Scripted rolls (tutorial, tests) must come out exactly as written.
             if (_scriptedDice != null || _tutorial) config.StuckSixChancePercent = 0;
             // The tutorial is scripted around the Normal bot, so it keeps it whatever the menu says.
-            bool tiles = _menuTiles && !_tutorial && _scriptedDice == null;
+            if (_onlineMode) config.PlayToLastPlace = _onlineMatchMode != 0;
+            bool tiles = _menuTiles && !_tutorial && _scriptedDice == null && !_onlineMode; // online, the server lays the tiles
             if (tiles)
             {
                 var layout = TileLayout.Generate(config, new SeededRandom((ulong)DateTime.UtcNow.Ticks ^ 0x7115UL), TilesPerBoard);
@@ -1055,7 +1069,7 @@ namespace Game.Presentation.Greybox
             _dieCaption.text = "";
             UpdateTileOccupancy();
             RefreshStatus();
-            StartCoroutine(RunMatch());
+            StartCoroutine(_onlineMode ? RunOnlineMatch() : RunMatch());
         }
 
         private void BuildPawns()
@@ -1197,7 +1211,12 @@ namespace Game.Presentation.Greybox
 
         private IEnumerator DoRoll(string who)
         {
-            var result = _match.Roll();
+            yield return ShowStep(_match.Roll(), who);
+        }
+
+        // Shows one step of the match: the die if one was rolled, then everything that followed.
+        private IEnumerator ShowStep(StepResult result, string who)
+        {
             int value = 0;
             bool checkpoint = false;
             for (int i = 0; i < result.Events.Count; i++)
@@ -1212,7 +1231,7 @@ namespace Game.Presentation.Greybox
             }
 
 #if UNITY_EDITOR
-            if (_match.TotalMovementRolls % 50 == 0 && !checkpoint)
+            if (!_onlineMode && _match.TotalMovementRolls % 50 == 0 && !checkpoint)
             {
                 DevLog("PROGRESS rolls=" + _match.TotalMovementRolls + " at " + DateTime.Now.ToString("HH:mm:ss") + " timeScale=" + Time.timeScale);
             }
@@ -1225,7 +1244,7 @@ namespace Game.Presentation.Greybox
                 yield return (checkpoint ? _checkpointDie : _die).Roll(value, GameSettings.ReducedMotion ? 0.25f : 0.65f);
                 _audio.Play(Sfx.DiceLand);
             }
-            _dieCaption.text = Loc.T("rolled", who, value);
+            if (value > 0) _dieCaption.text = Loc.T("rolled", who, value);
             yield return Wait(0.25f);
             yield return Play(result);
         }
@@ -1494,7 +1513,7 @@ namespace Game.Presentation.Greybox
                 }
                 text.Append("</size>");
             }
-            text.Append("\n\n<size=30>").Append(Loc.T("stats_rolls", _match.TotalMovementRolls)).Append("</size>");
+            if (!_onlineMode) text.Append("\n\n<size=30>").Append(Loc.T("stats_rolls", _match.TotalMovementRolls)).Append("</size>");
             _gameOverText.text = text.ToString();
             _newGameLabel.text = Loc.T(_series != null && !_series.IsOver ? "next_round" : "new_game");
             _gameOverPanel.SetActive(true);
@@ -1547,6 +1566,7 @@ namespace Game.Presentation.Greybox
             else
             {
                 _series = null;
+                LeaveOnline();
                 ShowMenu();
             }
         }

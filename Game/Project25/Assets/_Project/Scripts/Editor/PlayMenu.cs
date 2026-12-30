@@ -59,6 +59,17 @@ namespace Game.EditorTools
             EditorApplication.EnterPlaymode();
         }
 
+        /// <summary>Plays a whole match against the game server on this PC (start it first: dotnet run in Server).</summary>
+        [MenuItem("Project/Play Online Test")]
+        public static void PlayOnline()
+        {
+            PlayerPrefs.DeleteKey(GreyboxGame.AutoBotsPrefKey);
+            PlayerPrefs.DeleteKey(GreyboxGame.ScriptedRollsPrefKey);
+            PlayerPrefs.SetString(GreyboxGame.ScenarioPrefKey, "online");
+            PlayerPrefs.Save();
+            EditorApplication.EnterPlaymode();
+        }
+
         /// <summary>Four bots play a whole knockout series (two pawns each); result in Logs/dev-runtime.txt.</summary>
         [MenuItem("Project/Play Knockout Test")]
         public static void PlayKnockout()

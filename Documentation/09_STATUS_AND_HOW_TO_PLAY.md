@@ -169,6 +169,16 @@ Each tile has its own sound (`TileBoost`, `TileTrap`, `TileShield`, `TileSwap`, 
 - `Project > Play Theme Test` shows a tiles board in every theme and saves `Logs/shots/theme-0..2.png`.
 - **Not done:** a proper typeface (it needs a font file, which is a licensing and binary-file decision for the owner) and icons for the interface buttons.
 
+## Online play, first version (2026-12-30)
+
+- **Server:** `Server/` (see `Server/README.md`). Start it with `dotnet run` in `D:\Project25\Server`; check it with `dotnet run -- selftest`.
+- **In the game:** the **Online** button on the start screen opens a screen with your name, the server address, Create a room (uses the players, pawns, mode, tiles and bot settings of the start screen) and Join by code. The host presses Start; empty seats become bots.
+- **How it works:** the game sends only "roll" and "move this pawn" (or the swap choice). The server decides and sends back the rule events, which are replayed through the same animations, sounds and vibration as a local match. Code: `Presentation/Online/NetClient.cs`, `Presentation/Greybox/GreyboxGame.Online.cs`.
+- **Server address:** `ws://localhost:5000/ws` from Unity on the same PC, `ws://10.0.2.2:5000/ws` from the Android emulator, `ws://<PC address>:5000/ws` from a phone on the same Wi-Fi (start the server with `dotnet run --urls http://0.0.0.0:5000`).
+- **Test:** `Project > Play Online Test` creates a room on the local server and plays a whole match unattended.
+- **Verified:** one full 3-seat match with tiles against server bots, from the Unity editor. Not yet verified: two real players, the emulator, a phone, reconnection from the game.
+- **Not yet online:** Knockout (a Knockout room plays as "every place"), quick match with strangers, chat buttons, reconnecting to a match from the game after a drop.
+
 ## What the prototype deliberately is not
 - No saving of matches in progress or online play yet.
 - The interface is a first pass: shapes are generated in code and the typeface is Unity's default. A proper typeface and icons are still to come.

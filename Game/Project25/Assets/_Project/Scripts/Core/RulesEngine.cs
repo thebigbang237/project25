@@ -20,6 +20,12 @@ namespace Game.Core
             Events = events;
         }
 
+        /// <summary>Wraps a step that a server has already decided, so a client can replay it.</summary>
+        public static StepResult FromServer(GameState state, List<GameEvent> events)
+        {
+            return new StepResult(true, null, state, events);
+        }
+
         internal static StepResult Accepted(GameState state, List<GameEvent> events)
         {
             return new StepResult(true, null, state, events);

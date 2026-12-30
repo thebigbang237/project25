@@ -74,6 +74,13 @@ namespace Game.App
             }
         }
 
+        /// <summary>Online play: replaces the state with the one the server sent. The server is the authority.</summary>
+        public void Adopt(GameState state)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            State = state;
+        }
+
         public int PlayerCount { get { return _seats.Length; } }
 
         public bool IsHuman(int player)

@@ -25,6 +25,8 @@ namespace Game.EditorTools
 
             File.WriteAllText(LogPath, "STARTED " + DateTime.Now.ToString("HH:mm:ss") + "\n");
             Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
+            // Online play uses plain sockets, which Unity's automatic detection does not see.
+            PlayerSettings.Android.forceInternetPermission = true;
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/_Project/Scenes/Sandbox_Greybox.unity" },
