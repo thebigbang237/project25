@@ -46,3 +46,6 @@ desktop.ini
 
 # Script logs
 Art/Blender/scripts/*.log
+
+# The server project file is hand-written, unlike the ones Unity generates.
+!Server/Game.Server.csproj

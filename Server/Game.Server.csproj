@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Game.Server</RootNamespace>
+    <AssemblyName>Game.Server</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- The rules are not copied: the server compiles the very same source files the phone app uses. -->
+  <ItemGroup>
+    <Compile Include="..\Game\Project25\Assets\_Project\Scripts\Core\**\*.cs" LinkBase="Rules\Core" />
+    <Compile Include="..\Game\Project25\Assets\_Project\Scripts\Application\KnockoutSeries.cs" LinkBase="Rules\App" />
+    <Compile Include="..\Game\Project25\Assets\_Project\Scripts\Application\LocalMatch.cs" LinkBase="Rules\App" />
+  </ItemGroup>
+
+</Project>
